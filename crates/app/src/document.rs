@@ -15,7 +15,8 @@
 //! - The selection is kept here, per entry, so it follows rows through
 //!   moves, sorting and filtering, and a range selection is one change
 //!   notification instead of one per row.
-//! - Tags are read on worker threads and handed back to the Qt thread.
+//! - Tags are read, files checked and missing files searched for on worker
+//!   threads, which hand their results back to the Qt thread.
 //! - No user-facing text: failures and edit kinds are enums (`qenum`) that
 //!   QML turns into text.
 
@@ -23,7 +24,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use cxx_qt::{CxxQtType, Threading};
@@ -35,10 +36,13 @@ use oh_playlist_editor_core::formats::{self, Format, M3uEncoding, WriteHint};
 use oh_playlist_editor_core::history::EditKind;
 use oh_playlist_editor_core::listdiff::{self, Plan, RowOp};
 use oh_playlist_editor_core::metadata::read_track_meta;
-use oh_playlist_editor_core::model::{EntryId, Location, PathMode, TrackMeta};
+use oh_playlist_editor_core::model::{Entry, EntryId, Location, PathMode, TrackMeta};
 use oh_playlist_editor_core::paths::{self, MountTable, RenderHint};
+use oh_playlist_editor_core::relink::{self, PrefixChange};
 use oh_playlist_editor_core::scan::{self, ScannedFile};
-use oh_playlist_editor_core::view::{self, Filter, RowView, SortColumn};
+use oh_playlist_editor_core::search::{self, Found, MatchKind, Wanted};
+use oh_playlist_editor_core::validate::{self, EntryStatus, StatusCache};
+use oh_playlist_editor_core::view::{self, Filter, RowView, SortColumn, ViewContext};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -77,6 +81,7 @@ pub mod qobject {
     /// Columns the playlist can be sorted by.
     #[qenum(Document)]
     enum Column {
+        StatusColumn,
         ArtistColumn,
         TitleColumn,
         AlbumColumn,
@@ -89,6 +94,31 @@ pub mod qobject {
     enum Failure {
         OpenFailed,
         SaveFailed,
+        /// The folder to search in does not exist.
+        SearchFailed,
+    }
+
+    /// The state of a row's file (the `status` role).
+    #[qenum(Document)]
+    enum FileStatus {
+        /// Not checked yet.
+        Unchecked,
+        Found,
+        Missing,
+        NotAFile,
+        Unreadable,
+        /// A URL, which is not checked.
+        Remote,
+        /// A path that cannot exist here (e.g. `C:\...`).
+        Unresolvable,
+    }
+
+    /// How "Find missing" found a candidate.
+    #[qenum(Document)]
+    enum MatchKind {
+        SameFileName,
+        SameNameOtherFormat,
+        SameTags,
     }
 
     #[auto_cxx_name]
@@ -124,6 +154,15 @@ pub mod qobject {
         #[qproperty(bool, busy, READ, NOTIFY)]
         /// Number of selected (shown) rows.
         #[qproperty(i32, selection_count, READ, NOTIFY)]
+        /// Entries whose file is missing (or unusable).
+        #[qproperty(i32, missing_count, READ, NOTIFY)]
+        /// Show only rows whose file is missing.
+        #[qproperty(bool, missing_only, READ, WRITE = set_missing_only, NOTIFY)]
+        /// The music folder (Navidrome's library); files outside it get a
+        /// warning. Empty: no warning.
+        #[qproperty(QUrl, music_folder, READ, WRITE = set_music_folder, NOTIFY)]
+        /// Whether "Find missing" is running.
+        #[qproperty(bool, searching, READ, NOTIFY)]
         type Document = super::DocumentRust;
 
         /// Opening or saving failed (`failure` is a `Failure` value).
@@ -147,6 +186,19 @@ pub mod qobject {
         /// (-1 if none of them is shown).
         #[qsignal]
         fn rows_added(self: Pin<&mut Document>, first: i32, last: i32);
+
+        /// After `locate`: `count` other missing entries were under `from`
+        /// and exist under `to`. Answer with `finishLocate`.
+        #[qsignal]
+        fn relink_offered(self: Pin<&mut Document>, count: i32, from: QString, to: QString);
+
+        /// "Find missing" is done. `results` is a JSON array with one object
+        /// per entry that has candidates: `title`, `artist`, `old` (the
+        /// missing path) and `candidates` (objects with `path`, `shown`
+        /// (relative to the folder) and `kind` (a `MatchKind` value)), best
+        /// first. `searched` is the number of missing entries searched for.
+        #[qsignal]
+        fn search_finished(self: Pin<&mut Document>, results: QString, searched: i32);
 
         #[qinvokable]
         fn new_document(self: Pin<&mut Document>);
@@ -181,6 +233,9 @@ pub mod qobject {
         fn clear_selection(self: Pin<&mut Document>);
         #[qinvokable]
         fn is_selected(self: &Document, row: i32) -> bool;
+        /// Whether the file of `row` is missing (or unusable).
+        #[qinvokable]
+        fn is_missing(self: &Document, row: i32) -> bool;
 
         /// Adds audio files and folders (recursively) before `row`, or at
         /// the end if `row` is -1 or a filter is active. Runs in the
@@ -204,9 +259,44 @@ pub mod qobject {
         fn refresh_selected_metadata(self: Pin<&mut Document>);
         #[qinvokable]
         fn rename(self: Pin<&mut Document>, name: &QString);
+        /// Makes the selected entries' paths relative (or absolute).
+        #[qinvokable]
+        fn set_selected_path_mode(self: Pin<&mut Document>, relative: bool);
+
+        /// Checks every file again (F5).
+        #[qinvokable]
+        fn check_files(self: Pin<&mut Document>);
+        /// A folder to start looking for the file of `row` in: the nearest
+        /// folder of its old path that still exists.
+        #[qinvokable]
+        fn locate_folder(self: &Document, row: i32) -> QUrl;
+        /// Points `row` at the file `url`. If other missing entries lie under
+        /// the same old folder and exist under the new one, `relinkOffered`
+        /// is emitted first and nothing changes until `finishLocate`.
+        #[qinvokable]
+        fn locate(self: Pin<&mut Document>, row: i32, url: &QUrl);
+        /// Completes `locate`, relinking the other entries too if asked. One
+        /// undo step either way.
+        #[qinvokable]
+        fn finish_locate(self: Pin<&mut Document>, also_others: bool);
+        /// Searches `folder` for the missing entries in the background;
+        /// `searchFinished` follows.
+        #[qinvokable]
+        fn find_missing(self: Pin<&mut Document>, folder: &QUrl);
+        #[qinvokable]
+        fn cancel_search(self: Pin<&mut Document>);
+        /// Relinks entries found by the last search: `choices[i]` is the
+        /// chosen candidate of result `i`, or -1 to leave it. Entries that
+        /// changed since the search are left alone.
+        #[qinvokable]
+        fn relink_found(self: Pin<&mut Document>, choices: &QList_i32);
 
         /// Setter of the `filterText` property.
         fn set_filter_text(self: Pin<&mut Document>, text: QString);
+        /// Setter of the `missingOnly` property.
+        fn set_missing_only(self: Pin<&mut Document>, missing_only: bool);
+        /// Setter of the `musicFolder` property.
+        fn set_music_folder(self: Pin<&mut Document>, folder: QUrl);
     }
 
     // QAbstractItemModel API used by the model.
@@ -267,7 +357,7 @@ pub mod qobject {
     impl cxx_qt::Threading for Document {}
 }
 
-use qobject::{Column, Edit, Failure};
+use qobject::{Column, Edit, Failure, FileStatus};
 
 /// Sets a read-only property's field and emits its change signal if the
 /// value differs. (CXX-Qt generates setters only for writable properties.)
@@ -296,6 +386,9 @@ const ROLE_ALBUM: i32 = 0x103;
 const ROLE_DURATION: i32 = 0x104;
 const ROLE_PATH: i32 = 0x105;
 const ROLE_SELECTED: i32 = 0x106;
+const ROLE_STATUS: i32 = 0x107;
+const ROLE_OUTSIDE_LIBRARY: i32 = 0x108;
+const ROLE_RELATIVE_IMPOSSIBLE: i32 = 0x109;
 
 /// A shown row, converted to Qt types once.
 #[derive(Clone, PartialEq)]
@@ -309,6 +402,10 @@ struct Row {
     duration: i32,
     path: QString,
     selected: bool,
+    /// `FileStatus` value.
+    status: i32,
+    outside_library: bool,
+    relative_impossible: bool,
 }
 
 impl Row {
@@ -322,8 +419,25 @@ impl Row {
             duration: row.duration.map_or(-1, seconds),
             path: QString::from(row.path.as_str()),
             selected,
+            status: status_value(row.status),
+            outside_library: row.outside_library,
+            relative_impossible: row.relative_impossible,
         }
     }
+}
+
+/// A `locate` waiting for `finishLocate`.
+struct PendingLocate {
+    id: EntryId,
+    /// The entry's location when `locate` was called.
+    location: Location,
+    path: PathBuf,
+    others: Vec<(EntryId, PathBuf)>,
+}
+
+/// The last "Find missing" result, for `relinkFound`.
+struct LastSearch {
+    found: Vec<Found>,
 }
 
 /// Rust-side state of the [`qobject::Document`] QObject.
@@ -342,6 +456,17 @@ pub struct DocumentRust {
     generation: Arc<AtomicU64>,
     /// Background jobs running.
     jobs: usize,
+    /// File status per entry, filled by worker threads.
+    status: StatusCache,
+    /// Whether a status check runs, and whether all files should be
+    /// checked again when it is done.
+    checking: bool,
+    check_all_pending: bool,
+    music_root: Option<PathBuf>,
+    pending_locate: Option<PendingLocate>,
+    last_search: Option<LastSearch>,
+    /// Set to stop the running search.
+    search_cancelled: Option<Arc<AtomicBool>>,
 
     file_url: QUrl,
     file_name: QString,
@@ -358,6 +483,10 @@ pub struct DocumentRust {
     filtered: bool,
     busy: bool,
     selection_count: i32,
+    missing_count: i32,
+    missing_only: bool,
+    music_folder: QUrl,
+    searching: bool,
 }
 
 impl Default for DocumentRust {
@@ -370,6 +499,13 @@ impl Default for DocumentRust {
             selected: HashSet::new(),
             generation: Arc::new(AtomicU64::new(0)),
             jobs: 0,
+            status: StatusCache::default(),
+            checking: false,
+            check_all_pending: false,
+            music_root: None,
+            pending_locate: None,
+            last_search: None,
+            search_cancelled: None,
             file_url: QUrl::default(),
             file_name: QString::default(),
             modified: false,
@@ -385,6 +521,10 @@ impl Default for DocumentRust {
             filtered: false,
             busy: false,
             selection_count: 0,
+            missing_count: 0,
+            missing_only: false,
+            music_folder: QUrl::default(),
+            searching: false,
         }
     }
 }
@@ -525,6 +665,7 @@ impl qobject::Document {
 
     fn sort_by_column(mut self: Pin<&mut Self>, column: i32, descending: bool) {
         let column = match (Column { repr: column }) {
+            Column::StatusColumn => SortColumn::Status,
             Column::ArtistColumn => SortColumn::Artist,
             Column::TitleColumn => SortColumn::Title,
             Column::AlbumColumn => SortColumn::Album,
@@ -597,21 +738,205 @@ impl qobject::Document {
         if text == self.filter_text {
             return;
         }
-        let filter = Filter::new(&String::from(&text));
-        // Rows the filter hides leave the selection: actions work on what
-        // is selected, and that should always be visible.
-        let shown: HashSet<EntryId> = self
-            .all_rows()
-            .iter()
-            .filter(|row| filter.matches(row))
-            .map(|row| row.id)
-            .collect();
-        let mut rust = self.as_mut().rust_mut();
-        rust.selected.retain(|id| shown.contains(id));
-        rust.filter = filter;
-        rust.filter_text = text;
+        let filter = Filter::new(&String::from(&text), self.missing_only);
+        self.as_mut().rust_mut().filter_text = text;
         self.as_mut().filter_text_changed();
+        self.apply_filter(filter);
+    }
+
+    fn set_missing_only(mut self: Pin<&mut Self>, missing_only: bool) {
+        if missing_only == self.missing_only {
+            return;
+        }
+        let filter = Filter::new(&String::from(&self.filter_text), missing_only);
+        self.as_mut().rust_mut().missing_only = missing_only;
+        self.as_mut().missing_only_changed();
+        self.apply_filter(filter);
+    }
+
+    fn set_selected_path_mode(mut self: Pin<&mut Self>, relative: bool) {
+        let ids = self.selected_ids();
+        let mode = if relative {
+            PathMode::Relative
+        } else {
+            PathMode::Absolute
+        };
+        if self
+            .as_mut()
+            .rust_mut()
+            .document
+            .set_path_mode(&ids, mode)
+            .is_some()
+        {
+            self.sync();
+        }
+    }
+}
+
+// ---- Missing files ----
+
+impl qobject::Document {
+    fn check_files(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().check_all_pending = true;
+        self.check_statuses();
+    }
+
+    fn set_music_folder(mut self: Pin<&mut Self>, folder: QUrl) {
+        if folder == self.music_folder {
+            return;
+        }
+        let root = local_path(&folder);
+        let mut rust = self.as_mut().rust_mut();
+        rust.music_root = root;
+        rust.music_folder = folder;
+        self.as_mut().music_folder_changed();
         self.sync();
+    }
+
+    fn locate_folder(&self, row: i32) -> QUrl {
+        let entry = self
+            .ids_of_rows(row, row)
+            .first()
+            .and_then(|id| self.document.playlist().entry(*id));
+        let old_folder = entry
+            .and_then(|entry| entry.location.local_path())
+            .and_then(|path| path.ancestors().skip(1).find(|folder| folder.is_dir()))
+            .filter(|folder| folder.parent().is_some());
+        let folder = old_folder
+            .map(Path::to_path_buf)
+            .or_else(|| self.music_root.clone())
+            .or_else(|| self.document.path().map(formats::playlist_dir));
+        folder.map_or_else(QUrl::default, |folder| {
+            QUrl::from(paths::to_file_uri(&folder).as_str())
+        })
+    }
+
+    fn locate(mut self: Pin<&mut Self>, row: i32, url: &QUrl) {
+        let (Some(&id), Some(path)) = (self.ids_of_rows(row, row).first(), local_path(url)) else {
+            return;
+        };
+        let Some(entry) = self.document.playlist().entry(id) else {
+            return;
+        };
+        let change = PrefixChange::between(&entry.location, &path);
+        let others = change.as_ref().map_or_else(Vec::new, |change| {
+            relink::smart_relink(
+                change,
+                self.document.playlist().entries(),
+                id,
+                |entry| self.status.get(entry).is_some_and(EntryStatus::is_problem),
+                Path::is_file,
+            )
+        });
+        let count = to_i32(others.len());
+        let location = entry.location.clone();
+        self.as_mut().rust_mut().pending_locate = Some(PendingLocate {
+            id,
+            location,
+            path,
+            others,
+        });
+        match change {
+            Some(change) if count > 0 => {
+                let from = QString::from(change.old_prefix().as_str());
+                let to = path_qstring(change.new_prefix());
+                self.relink_offered(count, from, to);
+            }
+            _ => self.finish_locate(false),
+        }
+    }
+
+    fn finish_locate(mut self: Pin<&mut Self>, also_others: bool) {
+        let Some(pending) = self.as_mut().rust_mut().pending_locate.take() else {
+            return;
+        };
+        let unchanged = self
+            .document
+            .playlist()
+            .entry(pending.id)
+            .is_some_and(|entry| entry.location == pending.location);
+        if !unchanged {
+            return;
+        }
+        let mut changes = vec![(pending.id, pending.path)];
+        if also_others {
+            changes.extend(pending.others);
+        }
+        self.relink_to(changes);
+    }
+
+    fn find_missing(mut self: Pin<&mut Self>, folder: &QUrl) {
+        let Some(root) = local_path(folder).filter(|root| root.is_dir()) else {
+            self.operation_failed(
+                Failure::SearchFailed.repr,
+                folder.to_qstring(),
+                QString::default(),
+            );
+            return;
+        };
+        self.as_mut().cancel_search();
+        let wanted: Vec<Wanted> = self
+            .document
+            .playlist()
+            .entries()
+            .iter()
+            .filter(|entry| self.status.get(entry).is_some_and(EntryStatus::is_problem))
+            .map(Wanted::new)
+            .collect();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        self.as_mut().rust_mut().search_cancelled = Some(Arc::clone(&cancelled));
+        update!(self, searching, searching_changed, true);
+        let generation = self.generation.load(Ordering::SeqCst);
+        let current = Arc::clone(&self.generation);
+        let qt_thread = self.qt_thread();
+        self.as_mut().job_started();
+        std::thread::spawn(move || {
+            let stop =
+                || cancelled.load(Ordering::SeqCst) || current.load(Ordering::SeqCst) != generation;
+            let found = if wanted.is_empty() {
+                Vec::new()
+            } else {
+                let files = scan::audio_files_below(&root, &stop);
+                search::find_missing(&wanted, &files, |path| read_track_meta(path).ok(), &stop)
+            };
+            let stopped = stop();
+            let searched = to_i32(wanted.len());
+            let _ = qt_thread.queue(move |mut document| {
+                document.as_mut().job_finished();
+                if stopped {
+                    return;
+                }
+                document.as_mut().rust_mut().search_cancelled = None;
+                update!(document, searching, searching_changed, false);
+                let results = document.search_results_json(&found, &root);
+                document.as_mut().rust_mut().last_search = Some(LastSearch { found });
+                document.search_finished(QString::from(results.as_str()), searched);
+            });
+        });
+    }
+
+    fn cancel_search(mut self: Pin<&mut Self>) {
+        if let Some(cancelled) = self.as_mut().rust_mut().search_cancelled.take() {
+            cancelled.store(true, Ordering::SeqCst);
+        }
+        update!(self, searching, searching_changed, false);
+    }
+
+    fn relink_found(mut self: Pin<&mut Self>, choices: &QList<i32>) {
+        let Some(search) = self.as_mut().rust_mut().last_search.take() else {
+            return;
+        };
+        let changes: Vec<(EntryId, PathBuf)> = search
+            .found
+            .into_iter()
+            .zip(choices.iter())
+            .filter_map(|(found, &choice)| {
+                let candidate = found.candidates.get(usize::try_from(choice).ok()?)?;
+                let entry = self.document.playlist().entry(found.id)?;
+                (entry.location == found.location).then(|| (found.id, candidate.path.clone()))
+            })
+            .collect();
+        self.relink_to(changes);
     }
 }
 
@@ -662,6 +987,13 @@ impl qobject::Document {
             .and_then(|row| self.rows.get(row))
             .is_some_and(|row| row.selected)
     }
+
+    fn is_missing(&self, row: i32) -> bool {
+        self.ids_of_rows(row, row)
+            .first()
+            .and_then(|id| self.document.playlist().entry(*id))
+            .is_some_and(|entry| self.status.get(entry).is_some_and(EntryStatus::is_problem))
+    }
 }
 
 // ---- QAbstractListModel ----
@@ -682,6 +1014,9 @@ impl qobject::Document {
             ROLE_DURATION => QVariant::from(&row.duration),
             ROLE_PATH => QVariant::from(&row.path),
             ROLE_SELECTED => QVariant::from(&row.selected),
+            ROLE_STATUS => QVariant::from(&row.status),
+            ROLE_OUTSIDE_LIBRARY => QVariant::from(&row.outside_library),
+            ROLE_RELATIVE_IMPOSSIBLE => QVariant::from(&row.relative_impossible),
             _ => QVariant::default(),
         }
     }
@@ -696,6 +1031,9 @@ impl qobject::Document {
             (ROLE_DURATION, "duration"),
             (ROLE_PATH, "path"),
             (ROLE_SELECTED, "selected"),
+            (ROLE_STATUS, "status"),
+            (ROLE_OUTSIDE_LIBRARY, "outsideLibrary"),
+            (ROLE_RELATIVE_IMPOSSIBLE, "relativeImpossible"),
         ] {
             roles.insert(role, QByteArray::from(name));
         }
@@ -718,16 +1056,131 @@ impl qobject::Document {
     /// the selection, and resets the model.
     fn replace_document(mut self: Pin<&mut Self>, document: CoreDocument) {
         self.generation.fetch_add(1, Ordering::SeqCst);
+        self.as_mut().cancel_search();
         self.as_mut().begin_reset_model();
         {
             let mut rust = self.as_mut().rust_mut();
             rust.document = document;
             rust.selected.clear();
+            rust.status.clear();
+            rust.pending_locate = None;
+            rust.last_search = None;
         }
         let rows = self.shown_rows();
         self.as_mut().rust_mut().rows = rows;
         self.as_mut().end_reset_model();
-        self.update_properties();
+        self.as_mut().update_properties();
+        self.check_statuses();
+    }
+
+    /// Hides the rows `filter` rejects. Hidden rows leave the selection:
+    /// actions work on what is selected, and that should always be visible.
+    fn apply_filter(mut self: Pin<&mut Self>, filter: Filter) {
+        let shown: HashSet<EntryId> = self
+            .all_rows()
+            .iter()
+            .filter(|row| filter.matches(row))
+            .map(|row| row.id)
+            .collect();
+        let mut rust = self.as_mut().rust_mut();
+        rust.selected.retain(|id| shown.contains(id));
+        rust.filter = filter;
+        self.sync();
+    }
+
+    /// Points entries at new files (one undo step), then reads their tags.
+    fn relink_to(mut self: Pin<&mut Self>, changes: Vec<(EntryId, PathBuf)>) {
+        let locations: Vec<(EntryId, Location)> = changes
+            .iter()
+            .map(|(id, path)| (*id, Location::Local(path.clone())))
+            .collect();
+        if self
+            .as_mut()
+            .rust_mut()
+            .document
+            .relink(&locations)
+            .is_some()
+        {
+            self.as_mut().sync();
+            self.read_tags_of(changes);
+        }
+    }
+
+    /// Starts checking the files whose status is not known (or all files,
+    /// after `checkFiles` or saving) on a worker thread, unless a check runs
+    /// already; it starts the next one when it is done.
+    fn check_statuses(mut self: Pin<&mut Self>) {
+        if self.checking {
+            return;
+        }
+        let entries = self.document.playlist().entries();
+        let files: Vec<(EntryId, Location)> = if self.check_all_pending {
+            entries
+                .iter()
+                .filter(|entry| matches!(entry.location, Location::Local(_)))
+                .map(|entry| (entry.id(), entry.location.clone()))
+                .collect()
+        } else {
+            self.status.unchecked(entries)
+        };
+        self.as_mut().rust_mut().check_all_pending = false;
+        if files.is_empty() {
+            return;
+        }
+        self.as_mut().rust_mut().checking = true;
+        let generation = self.generation.load(Ordering::SeqCst);
+        let qt_thread = self.qt_thread();
+        std::thread::spawn(move || {
+            let checked: Vec<(EntryId, Location, EntryStatus)> = files
+                .into_iter()
+                .map(|(id, location)| {
+                    let status = validate::check(&location);
+                    (id, location, status)
+                })
+                .collect();
+            let _ = qt_thread.queue(move |mut document| {
+                document.as_mut().rust_mut().checking = false;
+                if document.generation.load(Ordering::SeqCst) == generation {
+                    let mut rust = document.as_mut().rust_mut();
+                    for (id, location, status) in checked {
+                        rust.status.insert(id, location, status);
+                    }
+                    document.as_mut().sync();
+                } else {
+                    document.as_mut().check_statuses();
+                }
+            });
+        });
+    }
+
+    /// The JSON text of `searchFinished`.
+    fn search_results_json(&self, found: &[Found], root: &Path) -> String {
+        let playlist = self.document.playlist();
+        let results: Vec<serde_json::Value> = found
+            .iter()
+            .filter_map(|found| {
+                let entry = playlist.entry(found.id)?;
+                let candidates: Vec<serde_json::Value> = found
+                    .candidates
+                    .iter()
+                    .map(|candidate| {
+                        let shown = candidate.path.strip_prefix(root).unwrap_or(&candidate.path);
+                        serde_json::json!({
+                            "path": candidate.path.to_string_lossy(),
+                            "shown": shown.to_string_lossy(),
+                            "kind": match_value(candidate.kind),
+                        })
+                    })
+                    .collect();
+                Some(serde_json::json!({
+                    "title": entry.title(),
+                    "artist": entry.artist().unwrap_or_default(),
+                    "old": location_text(&found.location),
+                    "candidates": candidates,
+                }))
+            })
+            .collect();
+        serde_json::Value::Array(results).to_string()
     }
 
     fn save_to(mut self: Pin<&mut Self>, path: &Path, format: Format) -> bool {
@@ -743,6 +1196,8 @@ impl qobject::Document {
             .save_as(path, format, &options);
         match result {
             Ok(hints) => {
+                // Saving checks every file again.
+                self.as_mut().rust_mut().check_all_pending = true;
                 self.as_mut().sync();
                 let count = |wanted: RenderHint| {
                     let matching = hints.iter().filter(
@@ -766,9 +1221,8 @@ impl qobject::Document {
         }
     }
 
-    /// Reads tags of local entries that have none yet, in the background,
-    /// handing them over in batches.
-    fn read_missing_tags(mut self: Pin<&mut Self>) {
+    /// Reads tags of local entries that have none yet, in the background.
+    fn read_missing_tags(self: Pin<&mut Self>) {
         let files: Vec<(EntryId, PathBuf)> = self
             .document
             .playlist()
@@ -777,6 +1231,13 @@ impl qobject::Document {
             .filter(|entry| entry.meta.is_none())
             .filter_map(|entry| Some((entry.id(), entry.location.local_path()?.to_path_buf())))
             .collect();
+        self.read_tags_of(files);
+    }
+
+    /// Reads the tags of `files` in the background, handing them over in
+    /// batches. Tags are attached only while the entry still points at the
+    /// file they were read from (an undo may have moved it back).
+    fn read_tags_of(mut self: Pin<&mut Self>, files: Vec<(EntryId, PathBuf)>) {
         if files.is_empty() {
             return;
         }
@@ -792,7 +1253,7 @@ impl qobject::Document {
                     break;
                 }
                 if let Ok(meta) = read_track_meta(&path) {
-                    batch.push((id, meta));
+                    batch.push((id, path, meta));
                 }
                 if last_handover.elapsed() >= TAG_BATCH_INTERVAL && !batch.is_empty() {
                     let tags = std::mem::take(&mut batch);
@@ -812,12 +1273,23 @@ impl qobject::Document {
         });
     }
 
-    fn attach_tags(mut self: Pin<&mut Self>, generation: u64, tags: Vec<(EntryId, TrackMeta)>) {
+    fn attach_tags(
+        mut self: Pin<&mut Self>,
+        generation: u64,
+        tags: Vec<(EntryId, PathBuf, TrackMeta)>,
+    ) {
         if self.generation.load(Ordering::SeqCst) != generation || tags.is_empty() {
             return;
         }
-        for (id, meta) in tags {
-            self.as_mut().rust_mut().document.attach_meta(id, meta);
+        for (id, path, meta) in tags {
+            let still_there = self
+                .document
+                .playlist()
+                .entry(id)
+                .is_some_and(|entry| entry.location.local_path() == Some(path.as_path()));
+            if still_there {
+                self.as_mut().rust_mut().document.attach_meta(id, meta);
+            }
         }
         self.sync();
     }
@@ -913,7 +1385,8 @@ impl qobject::Document {
                 }
             }
         }
-        self.update_properties();
+        self.as_mut().update_properties();
+        self.check_statuses();
     }
 
     fn update_properties(mut self: Pin<&mut Self>) {
@@ -940,6 +1413,12 @@ impl qobject::Document {
         let filtered = !self.filter.is_empty();
         let busy = self.jobs > 0;
         let selection_count = to_i32(self.rows.iter().filter(|row| row.selected).count());
+        let missing_count = document
+            .playlist()
+            .entries()
+            .iter()
+            .filter(|entry| self.status.get(entry).is_some_and(EntryStatus::is_problem))
+            .count();
 
         update!(self, file_url, file_url_changed, file_url);
         update!(self, file_name, file_name_changed, file_name);
@@ -965,6 +1444,12 @@ impl qobject::Document {
             selection_count_changed,
             selection_count
         );
+        update!(
+            self,
+            missing_count,
+            missing_count_changed,
+            to_i32(missing_count)
+        );
     }
 
     fn job_started(mut self: Pin<&mut Self>) {
@@ -981,10 +1466,15 @@ impl qobject::Document {
     /// Rows for every entry, unfiltered.
     fn all_rows(&self) -> Vec<RowView> {
         let base_dir = self.document.path().map(formats::playlist_dir);
+        let context = ViewContext {
+            base_dir: base_dir.as_deref(),
+            mounts: &self.mounts,
+            music_root: self.music_root.as_deref(),
+        };
         view::rows(
             self.document.playlist().entries(),
-            base_dir.as_deref(),
-            &self.mounts,
+            &context,
+            |entry: &Entry| self.status.get(entry),
         )
     }
 
@@ -1032,6 +1522,39 @@ fn edit_value(kind: EditKind) -> i32 {
         EditKind::Rename => Edit::RenamePlaylist,
     };
     edit.repr
+}
+
+/// The `FileStatus` qenum value of a file status.
+fn status_value(status: Option<EntryStatus>) -> i32 {
+    let status = match status {
+        None => FileStatus::Unchecked,
+        Some(EntryStatus::Ok) => FileStatus::Found,
+        Some(EntryStatus::Missing) => FileStatus::Missing,
+        Some(EntryStatus::NotAFile) => FileStatus::NotAFile,
+        Some(EntryStatus::Unreadable) => FileStatus::Unreadable,
+        Some(EntryStatus::Remote) => FileStatus::Remote,
+        Some(EntryStatus::Unresolvable) => FileStatus::Unresolvable,
+    };
+    status.repr
+}
+
+/// The `MatchKind` qenum value of a match kind.
+fn match_value(kind: MatchKind) -> i32 {
+    let kind = match kind {
+        MatchKind::FileName => qobject::MatchKind::SameFileName,
+        MatchKind::NameWithoutExtension => qobject::MatchKind::SameNameOtherFormat,
+        MatchKind::Tags => qobject::MatchKind::SameTags,
+    };
+    kind.repr
+}
+
+/// A location as the user knows it: the absolute path, the URL or the
+/// foreign path as written.
+fn location_text(location: &Location) -> String {
+    match location {
+        Location::Local(path) => path.to_string_lossy().into_owned(),
+        Location::Url(text) | Location::Foreign(text) => text.clone(),
+    }
 }
 
 /// Contiguous ranges of ascending indices.

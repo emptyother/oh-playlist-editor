@@ -250,7 +250,9 @@ impl Document {
         })
     }
 
-    /// Points entries at new locations (relinking).
+    /// Points entries at new locations (relinking). Tags read from the old
+    /// file are dropped (undo brings them back); the playlist's own text
+    /// stays.
     pub fn relink(&mut self, changes: &[(EntryId, Location)]) -> Option<Change> {
         let ids: Vec<EntryId> = changes.iter().map(|(id, _)| *id).collect();
         self.update(EditKind::Relink, &ids, |entry| {
@@ -261,6 +263,7 @@ impl Document {
                 return false;
             }
             entry.location = location.clone();
+            entry.meta = None;
             true
         })
     }

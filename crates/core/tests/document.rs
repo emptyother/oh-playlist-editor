@@ -303,6 +303,32 @@ fn path_mode_relink_refresh_and_rename_are_undoable() {
 }
 
 #[test]
+fn relinking_drops_tags_of_the_old_file_until_undone() {
+    let library = Library::new();
+    let mut document = Document::new();
+    let mut entry = library.new_entry("music/a.mp3");
+    entry.meta = Some(TrackMeta {
+        title: Some("Old".into()),
+        ..TrackMeta::default()
+    });
+    let (ids, _) = document.insert(0, vec![entry]);
+    let meta = |document: &Document| document.playlist().entries()[0].meta.clone();
+    assert!(meta(&document).is_some());
+
+    document
+        .relink(&[(ids[0], Location::Local(library.path("music/b.mp3")))])
+        .unwrap();
+    assert_eq!(meta(&document), None);
+    // The playlist's own text (taken from the tags when added) stays.
+    assert_eq!(document.playlist().entries()[0].title(), "Old");
+    document.undo();
+    assert_eq!(
+        meta(&document).and_then(|meta| meta.title),
+        Some("Old".into())
+    );
+}
+
+#[test]
 fn new_entries_take_their_info_from_tags() {
     let library = Library::new();
     let mut document = Document::new();

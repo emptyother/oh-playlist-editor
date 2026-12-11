@@ -3,11 +3,12 @@
 
 //! Checking whether the files of a playlist exist.
 
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::path::Path;
 
-use crate::model::{EntryId, Location, Playlist};
+use crate::model::{Entry, EntryId, Location, Playlist};
 
 /// The state of an entry's location.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +61,49 @@ fn check_path(path: &Path) -> EntryStatus {
     }
 }
 
+/// Remembers the status found for each entry, so that showing the playlist
+/// does not touch the file system again and again. Checking happens
+/// elsewhere (on a worker thread, with [`check`]); an entry whose location
+/// changed since (relinking, undo) counts as unchecked again, and
+/// [`StatusCache::clear`] forgets everything ("Check Files Again", saving).
+#[derive(Debug, Clone, Default)]
+pub struct StatusCache {
+    checked: HashMap<EntryId, (Location, EntryStatus)>,
+}
+
+impl StatusCache {
+    /// The entry's status, if known. URLs and foreign paths are known
+    /// without checking.
+    pub fn get(&self, entry: &Entry) -> Option<EntryStatus> {
+        match &entry.location {
+            Location::Url(_) => Some(EntryStatus::Remote),
+            Location::Foreign(_) => Some(EntryStatus::Unresolvable),
+            Location::Local(_) => match self.checked.get(&entry.id()) {
+                Some((location, status)) if *location == entry.location => Some(*status),
+                _ => None,
+            },
+        }
+    }
+
+    /// The entries whose status is not known, with the location to check.
+    pub fn unchecked(&self, entries: &[Entry]) -> Vec<(EntryId, Location)> {
+        entries
+            .iter()
+            .filter(|entry| self.get(entry).is_none())
+            .map(|entry| (entry.id(), entry.location.clone()))
+            .collect()
+    }
+
+    /// Records the result of checking `location` for entry `id`.
+    pub fn insert(&mut self, id: EntryId, location: Location, status: EntryStatus) {
+        self.checked.insert(id, (location, status));
+    }
+
+    pub fn clear(&mut self) {
+        self.checked.clear();
+    }
+}
+
 /// Checks every entry of a playlist.
 pub fn check_playlist(playlist: &Playlist) -> Vec<(EntryId, EntryStatus)> {
     playlist
@@ -98,5 +142,31 @@ mod tests {
         );
         assert!(EntryStatus::Unresolvable.is_problem());
         assert!(!EntryStatus::Remote.is_problem());
+    }
+
+    #[test]
+    fn cache_forgets_moved_entries_and_knows_urls() {
+        let mut playlist = Playlist::new();
+        let mode = crate::model::PathMode::Relative;
+        let mut entry = playlist.new_entry(Location::Local("/a.mp3".into()), mode);
+        let url = playlist.new_entry(Location::Url("http://x".into()), mode);
+        let mut cache = StatusCache::default();
+        assert_eq!(cache.get(&entry), None);
+        assert_eq!(cache.get(&url), Some(EntryStatus::Remote));
+        let entries = [entry.clone(), url.clone()];
+        assert_eq!(
+            cache.unchecked(&entries),
+            [(entry.id(), entry.location.clone())]
+        );
+
+        cache.insert(entry.id(), entry.location.clone(), EntryStatus::Missing);
+        assert_eq!(cache.get(&entry), Some(EntryStatus::Missing));
+        assert!(cache.unchecked(&entries).is_empty());
+
+        entry.location = Location::Local("/b.mp3".into());
+        assert_eq!(cache.get(&entry), None, "moved since");
+        cache.insert(entry.id(), entry.location.clone(), EntryStatus::Ok);
+        cache.clear();
+        assert_eq!(cache.get(&entry), None);
     }
 }

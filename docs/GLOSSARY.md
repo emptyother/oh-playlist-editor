@@ -109,9 +109,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   the duration within ±3 s). Candidates are always confirmed by the user when
   there is more than one.
 
-**Music root**
+**Music root** (in the UI: music folder)
 : The top folder of the music library. It is used by Find missing and for
   the warning about entries outside the library (which Navidrome would drop).
+  It is set by choosing the folder in "Find Missing Files…".
+
+**File status**
+: The state of an entry's file as last checked: found, missing, not a file,
+  unreadable, a web address (not checked) or a path from another system.
+  "Missing" in the UI covers every state in which the file cannot be used.
 
 **Command / undo history**
 : Every edit is a command that can be applied and reverted. The history

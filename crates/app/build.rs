@@ -8,9 +8,11 @@ use cxx_qt_build::{CxxQtBuilder, QmlModule};
 const QML_URI: &str = "io.github.emptyother.oh_playlist_editor";
 
 fn main() {
-    CxxQtBuilder::new_qml_module(
-        QmlModule::new(QML_URI).qml_files(["qml/Main.qml", "qml/PlaylistTable.qml"]),
-    )
+    CxxQtBuilder::new_qml_module(QmlModule::new(QML_URI).qml_files([
+        "qml/Main.qml",
+        "qml/PlaylistTable.qml",
+        "qml/FindMissingDialog.qml",
+    ]))
     .qt_module("Quick")
     .files(["src/document.rs"])
     .build();

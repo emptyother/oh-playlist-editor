@@ -40,6 +40,7 @@ Item {
 
     // `sort` is a Document.Column value, or -1 if the column can't be sorted.
     readonly property var columns: [
+        { key: "status", title: "", menuTitle: i18nc("@item:inmenu column", "File Status"), width: 1.5, align: Text.AlignHCenter, sort: Document.StatusColumn, hideable: true },
         { key: "number", title: i18nc("@title:column track position", "#"), menuTitle: i18nc("@item:inmenu column", "Position"), width: 3, align: Text.AlignRight, sort: -1, hideable: true },
         { key: "artist", title: i18nc("@title:column", "Artist"), menuTitle: i18nc("@item:inmenu column", "Artist"), width: 10, align: Text.AlignLeft, sort: Document.ArtistColumn, hideable: true },
         { key: "title", title: i18nc("@title:column", "Title"), menuTitle: i18nc("@item:inmenu column", "Title"), width: 12, align: Text.AlignLeft, sort: Document.TitleColumn, hideable: false },
@@ -66,6 +67,50 @@ Item {
     property int sortedColumn: -1
     property bool sortDescending: false
     readonly property bool sortShown: document.undoKind === Document.SortTracks
+
+    /// Whether a `Document.FileStatus` means the file cannot be used.
+    function isMissing(status: int): bool {
+        return status === Document.Missing || status === Document.NotAFile || status === Document.Unreadable || status === Document.Unresolvable;
+    }
+
+    /// Tooltip of the status column.
+    function statusText(status: int, outsideLibrary: bool, relativeImpossible: bool): string {
+        const notes = [];
+        switch (status) {
+        case Document.Missing:
+            notes.push(i18nc("@info:tooltip", "The file does not exist."));
+            break;
+        case Document.NotAFile:
+            notes.push(i18nc("@info:tooltip", "This is a folder, not a file."));
+            break;
+        case Document.Unreadable:
+            notes.push(i18nc("@info:tooltip", "The file cannot be read."));
+            break;
+        case Document.Unresolvable:
+            notes.push(i18nc("@info:tooltip", "This path is from another system (such as Windows) and cannot be found here."));
+            break;
+        case Document.Remote:
+            notes.push(i18nc("@info:tooltip", "A web address; it is not checked."));
+            break;
+        }
+        if (outsideLibrary) {
+            notes.push(i18nc("@info:tooltip", "Outside the music folder: Navidrome will skip this track."));
+        }
+        if (relativeImpossible) {
+            notes.push(i18nc("@info:tooltip", "On another drive than the playlist, so it is saved with an absolute path."));
+        }
+        return notes.join("\n");
+    }
+
+    function statusIcon(status: int, outsideLibrary: bool, relativeImpossible: bool): string {
+        if (isMissing(status)) {
+            return "dialog-error";
+        }
+        if (outsideLibrary || relativeImpossible) {
+            return "dialog-warning";
+        }
+        return status === Document.Remote ? "globe" : "";
+    }
 
     function formatDuration(seconds: int): string {
         if (seconds < 0) {
@@ -249,7 +294,11 @@ Item {
                 required property int duration
                 required property string path
                 required property bool selected
+                required property int status
+                required property bool outsideLibrary
+                required property bool relativeImpossible
                 readonly property bool current: ListView.isCurrentItem
+                readonly property bool missing: table.isMissing(status)
 
                 width: Math.max(list.width, table.totalWidth)
                 height: table.rowHeight
@@ -261,6 +310,8 @@ Item {
                         return String(number);
                     case "duration":
                         return table.formatDuration(duration);
+                    case "status":
+                        return "";
                     default:
                         return rowItem[key];
                     }
@@ -291,6 +342,11 @@ Item {
                             required property var modelData
                             required property int index
                             readonly property bool numeric: modelData.key === "number" || modelData.key === "duration"
+                            readonly property bool statusCell: modelData.key === "status"
+                            // The row's MouseArea is on top, so hover is
+                            // worked out from its position.
+                            readonly property bool hovered: mouseArea.containsMouse && mouseArea.mouseX >= x && mouseArea.mouseX < x + width
+                            readonly property string toolTip: statusCell ? table.statusText(rowItem.status, rowItem.outsideLibrary, rowItem.relativeImpossible) : (truncated ? text : "")
 
                             width: table.widths[index] ?? 0
                             height: rowItem.height
@@ -302,14 +358,27 @@ Item {
                             horizontalAlignment: modelData.align
                             verticalAlignment: Text.AlignVCenter
                             font.features: numeric ? { "tnum": 1 } : {}
-                            color: rowItem.selected ? Kirigami.Theme.highlightedTextColor : (modelData.key === "number" ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.textColor)
-
-                            HoverHandler {
-                                id: cellHover
+                            color: {
+                                if (rowItem.selected) {
+                                    return Kirigami.Theme.highlightedTextColor;
+                                }
+                                if (rowItem.missing && modelData.key !== "number") {
+                                    return Kirigami.Theme.negativeTextColor;
+                                }
+                                return modelData.key === "number" ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.textColor;
                             }
-                            QQC2.ToolTip.visible: cellHover.hovered && cell.truncated
+
+                            Kirigami.Icon {
+                                visible: cell.statusCell && source !== ""
+                                anchors.centerIn: parent
+                                implicitWidth: Kirigami.Units.iconSizes.small
+                                implicitHeight: Kirigami.Units.iconSizes.small
+                                source: cell.statusCell ? table.statusIcon(rowItem.status, rowItem.outsideLibrary, rowItem.relativeImpossible) : ""
+                            }
+
+                            QQC2.ToolTip.visible: hovered && toolTip !== ""
                             QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-                            QQC2.ToolTip.text: cell.text
+                            QQC2.ToolTip.text: toolTip
                         }
                     }
                 }

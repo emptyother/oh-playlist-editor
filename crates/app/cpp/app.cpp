@@ -58,7 +58,12 @@ void App::setupActions()
     custom(u"edit_remove_tracks"_s, i18nc("@action", "Remove"), u"list-remove"_s, QKeySequence(Qt::Key_Delete));
     custom(u"edit_move_up"_s, i18nc("@action", "Move Up"), u"go-up"_s, QKeySequence(Qt::ALT | Qt::Key_Up));
     custom(u"edit_move_down"_s, i18nc("@action", "Move Down"), u"go-down"_s, QKeySequence(Qt::ALT | Qt::Key_Down));
-    custom(u"edit_refresh_metadata"_s, i18nc("@action", "Refresh Metadata from File"), u"view-refresh"_s, {});
+    custom(u"edit_refresh_metadata"_s, i18nc("@action", "Refresh Metadata from File"), u"tag"_s, {});
+    custom(u"edit_locate"_s, i18nc("@action", "Locate File…"), u"document-open-folder"_s, {});
+    custom(u"edit_find_missing"_s, i18nc("@action", "Find Missing Files…"), u"system-search"_s, {});
+    custom(u"edit_make_relative"_s, i18nc("@action", "Make Path Relative"), {}, {});
+    custom(u"edit_make_absolute"_s, i18nc("@action", "Make Path Absolute"), {}, {});
+    custom(u"view_check_files"_s, i18nc("@action", "Check Files Again"), u"view-refresh"_s, QKeySequence(Qt::Key_F5));
 
     // Apply the user's configured shortcuts to everything set up above.
     readSettings();

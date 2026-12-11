@@ -26,7 +26,9 @@ pub mod listdiff;
 pub mod metadata;
 pub mod model;
 pub mod paths;
+pub mod relink;
 pub mod scan;
+pub mod search;
 pub mod validate;
 pub mod view;
 

@@ -51,6 +51,42 @@ pub fn scan(
     scanner.found
 }
 
+/// Every audio file below `root`, for searching (unsorted; hidden files and
+/// folders skipped, symlinked folders visited once). Stops early, returning
+/// what was found so far, when `cancelled` returns true.
+pub fn audio_files_below(root: &Path, cancelled: &dyn Fn() -> bool) -> Vec<PathBuf> {
+    let mut visited = HashSet::new();
+    let mut pending = vec![root.to_path_buf()];
+    let mut found = Vec::new();
+    while let Some(dir) = pending.pop() {
+        if cancelled() {
+            break;
+        }
+        let Ok(metadata) = fs::metadata(&dir) else {
+            continue;
+        };
+        if !visited.insert((metadata.dev(), metadata.ino())) {
+            continue;
+        }
+        let Ok(read_dir) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for item in read_dir.flatten() {
+            let name = item.file_name();
+            if name.as_encoded_bytes().starts_with(b".") {
+                continue;
+            }
+            let path = dir.join(&name);
+            match fs::metadata(&path) {
+                Ok(metadata) if metadata.is_dir() => pending.push(path),
+                Ok(_) if is_audio_file(&path) => found.push(path),
+                _ => {}
+            }
+        }
+    }
+    found
+}
+
 struct Scanner<F> {
     read_tags: F,
     /// (device, inode) of folders already scanned, against symlink loops.
@@ -200,6 +236,21 @@ mod tests {
         std::os::unix::fs::symlink(root.join("a"), root.join("a/loop")).unwrap();
         let found = scan(&[root.join("a")], |_| None);
         assert_eq!(names(&found, root), ["a/x.mp3"]);
+    }
+
+    #[test]
+    fn audio_files_below_finds_nested_audio_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        touch(root, "A/1.mp3");
+        touch(root, "A/B/2.flac");
+        touch(root, "A/cover.jpg");
+        touch(root, ".hidden/3.mp3");
+        std::os::unix::fs::symlink(root.join("A"), root.join("A/B/loop")).unwrap();
+        let mut found = audio_files_below(root, &|| false);
+        found.sort();
+        assert_eq!(found, [root.join("A/1.mp3"), root.join("A/B/2.flac")]);
+        assert!(audio_files_below(root, &|| true).is_empty());
     }
 
     #[test]

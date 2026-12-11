@@ -53,11 +53,15 @@ StatefulApp.StatefulWindow {
     Document {
         id: document
 
+        musicFolder: settings.musicFolder
+
         onOperationFailed: (failure, path, detail) => {
             const name = path === "" ? root.displayName : path;
             let text;
             if (failure === Document.OpenFailed) {
                 text = detail === "" ? i18nc("@info", "Could not open %1.", name) : i18nc("@info %1 is a file, %2 the reason", "Could not open %1: %2", name, detail);
+            } else if (failure === Document.SearchFailed) {
+                text = i18nc("@info %1 is a folder", "The folder %1 does not exist.", decodeURIComponent(name.replace(/^file:\/\//, "")));
             } else {
                 text = detail === "" ? i18nc("@info", "Could not save %1.", name) : i18nc("@info %1 is a file, %2 the reason", "Could not save %1: %2", name, detail);
             }
@@ -96,6 +100,31 @@ StatefulApp.StatefulWindow {
                 nameField.text = playlistName;
             }
         }
+
+        onMissingCountChanged: {
+            if (missingCount === 0) {
+                missingOnly = false;
+            }
+        }
+
+        onRelinkOffered: (count, from, to) => {
+            relinkPrompt.count = count;
+            relinkPrompt.from = from;
+            relinkPrompt.to = to;
+            relinkPrompt.answered = false;
+            relinkPrompt.open();
+        }
+
+        onSearchFinished: (results, searched) => {
+            const found = JSON.parse(results);
+            if (found.length > 0) {
+                findDialog.show(found, searched);
+            } else if (searched === 0) {
+                root.showMessage(Kirigami.MessageType.Information, i18nc("@info", "No tracks are missing."));
+            } else {
+                root.showMessage(Kirigami.MessageType.Information, i18ncp("@info %2 is a folder", "The missing track was not found in %2.", "None of the %1 missing tracks were found in %2.", searched, root.pathOf(settings.musicFolder)));
+            }
+        }
     }
 
     // UI state that is not a preference: recent files and the table layout.
@@ -107,6 +136,9 @@ StatefulApp.StatefulWindow {
         property string recentFiles: "[]"
         property string hiddenColumns: "[]"
         property string columnWidths: "{}"
+        /// URL of the folder "Find Missing Files" searches, and that
+        /// Navidrome's library is assumed to be.
+        property string musicFolder: ""
     }
 
     readonly property var recentFiles: parseJson(settings.recentFiles, []).filter(url => typeof url === "string")
@@ -177,6 +209,21 @@ StatefulApp.StatefulWindow {
         return decodeURIComponent(url.substring(url.lastIndexOf("/") + 1));
     }
 
+    /// The local path of a file URL, for showing.
+    function pathOf(url: string): string {
+        return decodeURIComponent(url.replace(/^file:\/\//, ""));
+    }
+
+    /// Asks for the file of `row` and relinks it.
+    function locate(row: int) {
+        if (row < 0) {
+            return;
+        }
+        locateDialog.row = row;
+        locateDialog.currentFolder = document.locateFolder(row);
+        locateDialog.open();
+    }
+
     function folderOf(url: url): url {
         const text = url.toString();
         return text.substring(0, text.lastIndexOf("/"));
@@ -236,7 +283,12 @@ StatefulApp.StatefulWindow {
             "edit_remove_tracks": () => document.removeSelected(),
             "edit_move_up": () => document.shiftSelected(true),
             "edit_move_down": () => document.shiftSelected(false),
-            "edit_refresh_metadata": () => document.refreshSelectedMetadata()
+            "edit_refresh_metadata": () => document.refreshSelectedMetadata(),
+            "edit_locate": () => locate(table.currentRow),
+            "edit_find_missing": () => findFolderDialog.open(),
+            "edit_make_relative": () => document.setSelectedPathMode(true),
+            "edit_make_absolute": () => document.setSelectedPathMode(false),
+            "view_check_files": () => document.checkFiles()
         };
         for (const name in handlers) {
             action(name).triggered.connect(handlers[name]);
@@ -298,6 +350,31 @@ StatefulApp.StatefulWindow {
         property: "enabled"
         value: document.selectionCount > 0 && !document.busy
     }
+    Binding {
+        target: root.action("edit_locate")
+        property: "enabled"
+        value: document.selectionCount === 1 && table.currentRow >= 0
+    }
+    Binding {
+        target: root.action("edit_find_missing")
+        property: "enabled"
+        value: document.missingCount > 0 && !document.searching
+    }
+    Binding {
+        target: root.action("edit_make_relative")
+        property: "enabled"
+        value: document.selectionCount > 0
+    }
+    Binding {
+        target: root.action("edit_make_absolute")
+        property: "enabled"
+        value: document.selectionCount > 0
+    }
+    Binding {
+        target: root.action("view_check_files")
+        property: "enabled"
+        value: document.trackCount > 0
+    }
 
     // ---- Dialogs ----
 
@@ -347,6 +424,67 @@ StatefulApp.StatefulWindow {
         title: i18nc("@title:window", "Add Folder")
         currentFolder: StandardPaths.writableLocation(StandardPaths.MusicLocation)
         onAccepted: document.addUrls([selectedFolder], -1)
+    }
+
+    FileDialog {
+        id: locateDialog
+        property int row: -1
+        title: i18nc("@title:window", "Locate File")
+        fileMode: FileDialog.OpenFile
+        nameFilters: addFilesDialog.nameFilters
+        onAccepted: document.locate(row, selectedFile)
+    }
+
+    FolderDialog {
+        id: findFolderDialog
+        title: i18nc("@title:window", "Find Missing Files In")
+        currentFolder: settings.musicFolder !== "" ? settings.musicFolder : StandardPaths.writableLocation(StandardPaths.MusicLocation)
+        onAccepted: {
+            settings.musicFolder = selectedFolder.toString();
+            message.visible = false;
+            document.findMissing(selectedFolder);
+        }
+    }
+
+    // After "Locate…": also relink other missing tracks from the same folder?
+    Kirigami.PromptDialog {
+        id: relinkPrompt
+        property bool answered: false
+        property int count: 0
+        property string from
+        property string to
+        title: i18nc("@title:dialog", "Relink Other Tracks?")
+        subtitle: i18ncp("@info %2 and %3 are folders", "%1 other missing track was in %2 and is now in %3. Relink it too?", "%1 other missing tracks were in %2 and are now in %3. Relink them too?", count, from, to)
+        standardButtons: Kirigami.Dialog.NoButton
+        customFooterActions: [
+            Kirigami.Action {
+                text: i18ncp("@action:button", "Relink %1 More", "Relink %1 More", relinkPrompt.count)
+                icon.name: "document-open-folder"
+                onTriggered: relinkPrompt.answer(true)
+            },
+            Kirigami.Action {
+                text: i18nc("@action:button", "Only This Track")
+                onTriggered: relinkPrompt.answer(false)
+            }
+        ]
+
+        function answer(alsoOthers: bool) {
+            answered = true;
+            document.finishLocate(alsoOthers);
+            close();
+        }
+
+        // Closing it in another way (Escape) relinks only the located track.
+        onClosed: {
+            if (!answered) {
+                answer(false);
+            }
+        }
+    }
+
+    FindMissingDialog {
+        id: findDialog
+        onRelinkChosen: choices => document.relinkFound(choices)
     }
 
     Kirigami.PromptDialog {
@@ -471,7 +609,26 @@ StatefulApp.StatefulWindow {
                 displayHint: Kirigami.DisplayHint.IconOnly
             },
             Kirigami.Action {
+                fromQAction: root.action("edit_find_missing")
+            },
+            Kirigami.Action {
+                fromQAction: root.action("edit_locate")
+                displayHint: Kirigami.DisplayHint.AlwaysHide
+            },
+            Kirigami.Action {
                 fromQAction: root.action("edit_refresh_metadata")
+                displayHint: Kirigami.DisplayHint.AlwaysHide
+            },
+            Kirigami.Action {
+                fromQAction: root.action("edit_make_relative")
+                displayHint: Kirigami.DisplayHint.AlwaysHide
+            },
+            Kirigami.Action {
+                fromQAction: root.action("edit_make_absolute")
+                displayHint: Kirigami.DisplayHint.AlwaysHide
+            },
+            Kirigami.Action {
+                fromQAction: root.action("view_check_files")
                 displayHint: Kirigami.DisplayHint.AlwaysHide
             }
         ]
@@ -541,6 +698,11 @@ StatefulApp.StatefulWindow {
                 }
                 onUrlsDropped: (urls, row) => root.addDroppedUrls(urls, row)
                 onContextMenuRequested: rowMenu.popup()
+                onRowActivated: row => {
+                    if (document.isMissing(row)) {
+                        root.locate(row);
+                    }
+                }
 
                 Kirigami.PlaceholderMessage {
                     anchors.centerIn: parent
@@ -548,6 +710,9 @@ StatefulApp.StatefulWindow {
                     visible: table.count === 0 && !document.busy
                     icon.name: document.filtered ? "edit-none" : "view-media-playlist"
                     text: {
+                        if (document.missingOnly && document.filterText === "") {
+                            return i18nc("@info:placeholder", "No missing tracks");
+                        }
                         if (document.filtered) {
                             return i18nc("@info:placeholder", "No tracks match the filter");
                         }
@@ -588,6 +753,17 @@ StatefulApp.StatefulWindow {
                     visible: document.selectionCount > 0
                     text: i18ncp("@info:status", "%1 selected", "%1 selected", document.selectionCount)
                 }
+                QQC2.ToolButton {
+                    visible: document.missingCount > 0
+                    icon.name: "dialog-error"
+                    text: i18ncp("@action:button", "%1 missing", "%1 missing", document.missingCount)
+                    checkable: true
+                    checked: document.missingOnly
+                    onToggled: document.missingOnly = checked
+                    QQC2.ToolTip.text: i18nc("@info:tooltip", "Show only tracks whose file is missing")
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                }
                 Item {
                     Layout.fillWidth: true
                 }
@@ -599,7 +775,13 @@ StatefulApp.StatefulWindow {
                 }
                 QQC2.Label {
                     visible: document.busy
-                    text: i18nc("@info:status", "Reading tags…")
+                    text: document.searching ? i18nc("@info:status", "Searching for missing files…") : i18nc("@info:status", "Reading tags…")
+                }
+                QQC2.ToolButton {
+                    visible: document.searching
+                    icon.name: "dialog-cancel"
+                    text: i18nc("@action:button", "Stop")
+                    onClicked: document.cancelSearch()
                 }
             }
         }
@@ -626,7 +808,23 @@ StatefulApp.StatefulWindow {
         QQC2.MenuSeparator {}
         QQC2.MenuItem {
             action: Kirigami.Action {
+                fromQAction: root.action("edit_locate")
+            }
+        }
+        QQC2.MenuItem {
+            action: Kirigami.Action {
                 fromQAction: root.action("edit_refresh_metadata")
+            }
+        }
+        QQC2.MenuSeparator {}
+        QQC2.MenuItem {
+            action: Kirigami.Action {
+                fromQAction: root.action("edit_make_relative")
+            }
+        }
+        QQC2.MenuItem {
+            action: Kirigami.Action {
+                fromQAction: root.action("edit_make_absolute")
             }
         }
     }

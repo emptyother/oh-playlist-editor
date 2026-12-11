@@ -10,7 +10,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use crate::model::{Entry, EntryId, Location};
-use crate::paths::{MountTable, render_path};
+use crate::paths::{MountTable, RenderHint, render_path};
+use crate::validate::EntryStatus;
 
 /// The displayed values of one entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,17 +27,45 @@ pub struct RowView {
     /// entry's path mode, or the URL / foreign path as is. Absolute for
     /// local files while the playlist has no file yet.
     pub path: String,
+    /// `None` until the file has been checked.
+    pub status: Option<EntryStatus>,
+    /// A local file outside the music folder (Navidrome would skip it).
+    pub outside_library: bool,
+    /// Relative path mode, but the file is on another mount point, so it
+    /// will be written as an absolute path.
+    pub relative_impossible: bool,
+}
+
+/// What rows are computed against.
+#[derive(Debug, Clone, Copy)]
+pub struct ViewContext<'a> {
+    /// Folder of the playlist file, if it has one.
+    pub base_dir: Option<&'a Path>,
+    pub mounts: &'a MountTable,
+    /// The music folder, if the user chose one.
+    pub music_root: Option<&'a Path>,
 }
 
 impl RowView {
-    /// `base_dir` is the folder of the playlist file, if it has one.
-    pub fn new(entry: &Entry, number: usize, base_dir: Option<&Path>, mounts: &MountTable) -> Self {
-        let path = match (&entry.location, base_dir) {
+    pub fn new(
+        entry: &Entry,
+        number: usize,
+        context: &ViewContext<'_>,
+        status: Option<EntryStatus>,
+    ) -> Self {
+        let mut relative_impossible = false;
+        let path = match (&entry.location, context.base_dir) {
             (Location::Local(path), Some(dir)) => {
-                render_path(path, entry.path_mode, dir, mounts).text
+                let rendered = render_path(path, entry.path_mode, dir, context.mounts);
+                relative_impossible = rendered.hint == Some(RenderHint::RelativeImpossible);
+                rendered.text
             }
             (Location::Local(path), None) => path.to_string_lossy().into_owned(),
             (Location::Url(text) | Location::Foreign(text), _) => text.clone(),
+        };
+        let outside_library = match (&entry.location, context.music_root) {
+            (Location::Local(path), Some(root)) => !path.starts_with(root),
+            _ => false,
         };
         RowView {
             id: entry.id(),
@@ -46,38 +75,62 @@ impl RowView {
             album: entry.album().unwrap_or_default(),
             duration: entry.duration(),
             path,
+            status,
+            outside_library,
+            relative_impossible,
         }
+    }
+
+    /// Whether the file is known to be missing (or unusable).
+    pub fn is_missing(&self) -> bool {
+        self.status.is_some_and(EntryStatus::is_problem)
+    }
+
+    /// Whether the row shows a warning (but works).
+    pub fn has_warning(&self) -> bool {
+        self.outside_library || self.relative_impossible
     }
 }
 
-/// Rows for every entry of a playlist, in playlist order.
-pub fn rows(entries: &[Entry], base_dir: Option<&Path>, mounts: &MountTable) -> Vec<RowView> {
+/// Rows for every entry of a playlist, in playlist order. `status_of` gives
+/// each entry's file status (see [`crate::validate::StatusCache`]).
+pub fn rows(
+    entries: &[Entry],
+    context: &ViewContext<'_>,
+    mut status_of: impl FnMut(&Entry) -> Option<EntryStatus>,
+) -> Vec<RowView> {
     entries
         .iter()
         .enumerate()
-        .map(|(index, entry)| RowView::new(entry, index + 1, base_dir, mounts))
+        .map(|(index, entry)| RowView::new(entry, index + 1, context, status_of(entry)))
         .collect()
 }
 
-/// A text filter: every word must occur (case-insensitively) in the artist,
-/// title, album or path of a row.
+/// The filter above the table: every word must occur (case-insensitively)
+/// in the artist, title, album or path of a row; optionally only rows whose
+/// file is missing are shown.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Filter {
     terms: Vec<String>,
+    missing_only: bool,
 }
 
 impl Filter {
-    pub fn new(text: &str) -> Self {
+    pub fn new(text: &str, missing_only: bool) -> Self {
         Filter {
             terms: text.split_whitespace().map(str::to_lowercase).collect(),
+            missing_only,
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.terms.is_empty()
+        self.terms.is_empty() && !self.missing_only
     }
 
     pub fn matches(&self, row: &RowView) -> bool {
+        if self.missing_only && !row.is_missing() {
+            return false;
+        }
         if self.terms.is_empty() {
             return true;
         }
@@ -92,6 +145,8 @@ impl Filter {
 /// A column the playlist can be sorted by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SortColumn {
+    /// Missing files first, then warnings, then URLs, then the rest.
+    Status,
     Artist,
     Title,
     Album,
@@ -107,6 +162,7 @@ pub fn sorted_order(rows: &[RowView], column: SortColumn, descending: bool) -> V
     let mut sorted: Vec<&RowView> = rows.iter().collect();
     sorted.sort_by(|a, b| {
         let (ordering, a_empty, b_empty) = match column {
+            SortColumn::Status => (status_rank(a).cmp(&status_rank(b)), false, false),
             SortColumn::Duration => (
                 a.duration.cmp(&b.duration),
                 a.duration.is_none(),
@@ -128,13 +184,25 @@ pub fn sorted_order(rows: &[RowView], column: SortColumn, descending: bool) -> V
     sorted.into_iter().map(|row| row.id).collect()
 }
 
+fn status_rank(row: &RowView) -> u8 {
+    if row.is_missing() {
+        0
+    } else if row.has_warning() {
+        1
+    } else if row.status == Some(EntryStatus::Remote) {
+        2
+    } else {
+        3
+    }
+}
+
 fn text_of(row: &RowView, column: SortColumn) -> &str {
     match column {
         SortColumn::Artist => &row.artist,
         SortColumn::Title => &row.title,
         SortColumn::Album => &row.album,
         SortColumn::Path => &row.path,
-        SortColumn::Duration => "",
+        SortColumn::Duration | SortColumn::Status => "",
     }
 }
 
@@ -222,6 +290,9 @@ mod tests {
             album: String::new(),
             duration: seconds.map(Duration::from_secs),
             path: format!("{title}.mp3"),
+            status: Some(EntryStatus::Ok),
+            outside_library: false,
+            relative_impossible: false,
         }
     }
 
@@ -264,8 +335,14 @@ mod tests {
         playlist.push(url);
 
         let mounts = MountTable::single_root();
-        let saved = rows(playlist.entries(), Some(Path::new("/m/lists")), &mounts);
+        let mut context = ViewContext {
+            base_dir: Some(Path::new("/m/lists")),
+            mounts: &mounts,
+            music_root: None,
+        };
+        let saved = rows(playlist.entries(), &context, |_| Some(EntryStatus::Ok));
         assert_eq!(saved[0].path, "../Band/a.mp3");
+        assert!(!saved[0].outside_library && !saved[0].relative_impossible);
         assert_eq!(
             (saved[0].artist.as_str(), saved[0].title.as_str()),
             ("Band", "Song")
@@ -273,18 +350,50 @@ mod tests {
         assert_eq!(saved[1].path, "http://radio/x");
         assert_eq!(saved[1].number, 2);
 
-        let untitled = rows(playlist.entries(), None, &mounts);
+        context.base_dir = None;
+        let untitled = rows(playlist.entries(), &context, |_| Some(EntryStatus::Ok));
         assert_eq!(untitled[0].path, "/m/Band/a.mp3");
+    }
+
+    #[test]
+    fn rows_flag_files_outside_the_music_folder_and_on_other_mounts() {
+        let mut playlist = Playlist::new();
+        for path in ["/music/a.mp3", "/other/b.mp3"] {
+            let entry =
+                playlist.new_entry(Location::Local(PathBuf::from(path)), PathMode::Relative);
+            playlist.push(entry);
+        }
+        let mounts = MountTable::from_mount_points([PathBuf::from("/other")]);
+        let context = ViewContext {
+            base_dir: Some(Path::new("/music/lists")),
+            mounts: &mounts,
+            music_root: Some(Path::new("/music")),
+        };
+        let rows = rows(playlist.entries(), &context, |_| Some(EntryStatus::Ok));
+        assert!(!rows[0].outside_library && !rows[0].relative_impossible);
+        assert!(rows[1].outside_library && rows[1].relative_impossible);
+        assert_eq!(rows[1].path, "/other/b.mp3");
     }
 
     #[test]
     fn filter_needs_every_word_somewhere() {
         let row = row(1, "Æsj Band", "Blå bær", None);
-        assert!(Filter::new("").matches(&row));
-        assert!(Filter::new("æsj BLÅ").matches(&row));
-        assert!(Filter::new("bær.mp3").matches(&row));
-        assert!(!Filter::new("æsj grønn").matches(&row));
-        assert!(Filter::new("  ").is_empty());
+        assert!(Filter::new("", false).matches(&row));
+        assert!(Filter::new("æsj BLÅ", false).matches(&row));
+        assert!(Filter::new("bær.mp3", false).matches(&row));
+        assert!(!Filter::new("æsj grønn", false).matches(&row));
+        assert!(Filter::new("  ", false).is_empty());
+    }
+
+    #[test]
+    fn missing_only_filter() {
+        let mut missing = row(1, "A", "x", None);
+        missing.status = Some(EntryStatus::Missing);
+        let present = row(2, "A", "y", None);
+        let filter = Filter::new("", true);
+        assert!(!filter.is_empty());
+        assert!(filter.matches(&missing) && !filter.matches(&present));
+        assert!(!Filter::new("y", true).matches(&missing));
     }
 
     #[test]
@@ -310,6 +419,23 @@ mod tests {
         assert_eq!(
             sorted_order(&rows, SortColumn::Duration, true),
             ids(&[1, 4, 3, 2])
+        );
+    }
+
+    #[test]
+    fn sorting_by_status_puts_problems_first() {
+        let mut rows = [
+            row(1, "a", "ok", None),
+            row(2, "a", "url", None),
+            row(3, "a", "warn", None),
+            row(4, "a", "gone", None),
+        ];
+        rows[1].status = Some(EntryStatus::Remote);
+        rows[2].outside_library = true;
+        rows[3].status = Some(EntryStatus::Unresolvable);
+        assert_eq!(
+            sorted_order(&rows, SortColumn::Status, false),
+            ids(&[4, 3, 2, 1])
         );
     }
 

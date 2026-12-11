@@ -204,11 +204,15 @@ impl Entry {
     /// The title shown in the table: from the playlist file, else the tags,
     /// else the file name without extension (or the URL / foreign path).
     pub fn title(&self) -> String {
+        self.known_title().unwrap_or_else(|| self.fallback_name())
+    }
+
+    /// The title from the playlist file or the tags, if there is one.
+    pub fn known_title(&self) -> Option<String> {
         self.info
             .artist_and_title()
             .1
             .or_else(|| self.meta.as_ref()?.title.clone())
-            .unwrap_or_else(|| self.fallback_name())
     }
 
     /// The album shown in the table: from the playlist file, else the tags.

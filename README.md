@@ -24,9 +24,9 @@ Features (some still planned):
   audio files.
 
 **Status:** early development. Opening, editing (add by drag and drop,
-remove, move, sort, filter, undo/redo) and saving work (milestone M2).
-Missing-file handling and relinking come next. See
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+remove, move, sort, filter, undo/redo), saving, and finding and relinking
+missing files work (milestone M3). Preferences and the first release come
+next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Building
 
