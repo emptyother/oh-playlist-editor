@@ -21,6 +21,7 @@ rustup
 qt6-base-dev
 qt6-declarative-dev
 qt6-declarative-dev-tools
+qt6-svg-plugins
 qt6-wayland
 qml6-module-qtcore
 qml6-module-qtqml-workerscript
