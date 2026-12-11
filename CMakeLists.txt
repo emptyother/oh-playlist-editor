@@ -34,6 +34,8 @@ ecm_find_qmlmodule(org.kde.kirigami REQUIRED)
 ecm_find_qmlmodule(org.kde.coreaddons REQUIRED)
 ecm_find_qmlmodule(org.kde.kirigamiaddons.statefulapp REQUIRED)
 ecm_find_qmlmodule(org.kde.kirigamiaddons.formcard REQUIRED)
+ecm_find_qmlmodule(QtQuick.Dialogs REQUIRED)
+ecm_find_qmlmodule(QtCore REQUIRED)
 
 # CXX-Qt's CMake integration (wraps Corrosion). Keep GIT_TAG on the same
 # version as the cxx-qt crates in Cargo.toml.
@@ -70,6 +72,7 @@ target_link_libraries(oh-playlist-editor PRIVATE
     Qt::Widgets
     Qt::Quick
     Qt::Qml
+    KF6::ConfigGui
     KF6::CoreAddons
     KF6::I18n
     KF6::I18nQml

@@ -22,9 +22,12 @@ pub mod error;
 pub mod formats;
 pub mod history;
 pub mod io;
+pub mod listdiff;
 pub mod metadata;
 pub mod model;
 pub mod paths;
+pub mod scan;
 pub mod validate;
+pub mod view;
 
 pub use error::{Error, Result};

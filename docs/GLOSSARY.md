@@ -128,8 +128,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
 **Document**
 : In core: the open playlist together with its file path, format, source
   encoding and undo history. All edits go through it. In the app: the
-  QObject that represents it to QML (file name, modified flag, counts,
-  open/save/undo).
+  QObject that represents it to QML: the table's list model, plus file
+  name, modified flag, counts, selection and every action.
+
+**Filter**
+: The search field above the table. Every word must occur in the artist,
+  title, album or path. It only hides rows; moving rows is disabled while it
+  is active, and hidden rows are never selected.
+
+**Sort**
+: Clicking a column header reorders the playlist itself, as an undoable
+  edit. Clicking the same header again sorts the other way.
+
+**Row sync**
+: How the table follows core: the app compares the rows it shows with the
+  new rows and announces removals, moves and insertions to Qt one block at a
+  time, so the view keeps its scroll position and selection.
+
+**Generation**
+: A counter in the app that increases when another playlist is opened.
+  Results of background work for an older generation are dropped.
 
 **C++ shim**
 : The small amount of C++ in `crates/app/cpp/`. It is only there where a KDE

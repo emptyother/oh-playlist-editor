@@ -3,6 +3,7 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QDir>
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QUrl>
@@ -55,14 +56,24 @@ int main(int argc, char *argv[])
 
     QCommandLineParser parser;
     about.setupCommandLine(&parser);
+    parser.addPositionalArgument(u"file"_s, i18nc("@info:shell", "Playlist file to open"), u"[file]"_s);
     parser.process(app);
     about.processCommandLine(&parser);
+
+    // One playlist per window: only the first file is opened.
+    QUrl initialUrl;
+    if (const QStringList files = parser.positionalArguments(); !files.isEmpty()) {
+        initialUrl = QUrl::fromUserInput(files.first(), QDir::currentPath(), QUrl::AssumeLocalFile);
+    }
 
     App application;
 
     QQmlApplicationEngine engine;
     KLocalization::setupLocalizedContext(&engine);
-    engine.setInitialProperties({{u"application"_s, QVariant::fromValue(&application)}});
+    engine.setInitialProperties({
+        {u"application"_s, QVariant::fromValue(&application)},
+        {u"initialUrl"_s, initialUrl},
+    });
     engine.loadFromModule(QML_URI, "Main");
     if (engine.rootObjects().isEmpty()) {
         return 1;

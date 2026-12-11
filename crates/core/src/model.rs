@@ -21,6 +21,11 @@ impl EntryId {
     pub fn get(self) -> u64 {
         self.0
     }
+
+    #[cfg(test)]
+    pub(crate) fn for_tests(id: u64) -> Self {
+        EntryId(id)
+    }
 }
 
 /// Where an entry points.
@@ -185,6 +190,37 @@ impl Entry {
         {
             return display;
         }
+        self.fallback_name()
+    }
+
+    /// The artist shown in the table: from the playlist file, else the tags.
+    pub fn artist(&self) -> Option<String> {
+        self.info
+            .artist_and_title()
+            .0
+            .or_else(|| self.meta.as_ref()?.artist.clone())
+    }
+
+    /// The title shown in the table: from the playlist file, else the tags,
+    /// else the file name without extension (or the URL / foreign path).
+    pub fn title(&self) -> String {
+        self.info
+            .artist_and_title()
+            .1
+            .or_else(|| self.meta.as_ref()?.title.clone())
+            .unwrap_or_else(|| self.fallback_name())
+    }
+
+    /// The album shown in the table: from the playlist file, else the tags.
+    pub fn album(&self) -> Option<String> {
+        self.info
+            .album
+            .clone()
+            .or_else(|| self.meta.as_ref()?.album.clone())
+    }
+
+    /// A name for entries that have no title at all.
+    fn fallback_name(&self) -> String {
         match &self.location {
             Location::Local(path) => path
                 .file_stem()
@@ -312,7 +348,7 @@ impl Playlist {
     }
 
     /// Current order of entry ids.
-    pub(crate) fn order(&self) -> Vec<EntryId> {
+    pub fn order(&self) -> Vec<EntryId> {
         self.entries.iter().map(|entry| entry.id).collect()
     }
 

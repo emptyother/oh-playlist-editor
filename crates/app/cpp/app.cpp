@@ -3,6 +3,14 @@
 
 #include "app.h"
 
+#include <QAction>
+#include <QIcon>
+
+#include <KLocalizedString>
+#include <KStandardActions>
+
+using namespace Qt::StringLiterals;
+
 App::App(QObject *parent)
     : AbstractKirigamiApplication(parent)
 {
@@ -14,7 +22,43 @@ void App::setupActions()
     // Standard actions: About, Quit, Configure Keyboard Shortcuts, Command Bar.
     AbstractKirigamiApplication::setupActions();
 
-    // Application actions (New, Open, Save, ...) are added here in M2.
+    // The actions only carry text, icon and shortcut; QML connects to their
+    // triggered() signal and does the work. Standard actions get KDE's usual
+    // names, texts, icons and (user-configurable) shortcuts.
+    auto collection = mainCollection();
+
+    // The built-in Quit calls QCoreApplication::exit(), which skips the
+    // window's close handling and with it the "Save changes?" prompt.
+    // Replace it with one that QML handles by closing the window.
+    if (auto builtInQuit = collection->action(KStandardActions::name(KStandardActions::Quit))) {
+        collection->removeAction(builtInQuit);
+    }
+
+    const auto standard = [this, collection](KStandardActions::StandardAction id) {
+        collection->addAction(id, KStandardActions::name(id), this, [] { });
+    };
+    standard(KStandardActions::Quit);
+    standard(KStandardActions::New);
+    standard(KStandardActions::Open);
+    standard(KStandardActions::Save);
+    standard(KStandardActions::SaveAs);
+    standard(KStandardActions::Undo);
+    standard(KStandardActions::Redo);
+    standard(KStandardActions::SelectAll);
+    standard(KStandardActions::Find);
+
+    const auto custom = [collection](const QString &name, const QString &text, const QString &icon, const QKeySequence &shortcut) {
+        auto action = collection->addAction(name, new QAction(QIcon::fromTheme(icon), text, collection));
+        if (!shortcut.isEmpty()) {
+            KirigamiActionCollection::setDefaultShortcut(action, shortcut);
+        }
+    };
+    custom(u"edit_add_files"_s, i18nc("@action", "Add Files…"), u"list-add"_s, {});
+    custom(u"edit_add_folder"_s, i18nc("@action", "Add Folder…"), u"folder-add"_s, {});
+    custom(u"edit_remove_tracks"_s, i18nc("@action", "Remove"), u"list-remove"_s, QKeySequence(Qt::Key_Delete));
+    custom(u"edit_move_up"_s, i18nc("@action", "Move Up"), u"go-up"_s, QKeySequence(Qt::ALT | Qt::Key_Up));
+    custom(u"edit_move_down"_s, i18nc("@action", "Move Down"), u"go-down"_s, QKeySequence(Qt::ALT | Qt::Key_Down));
+    custom(u"edit_refresh_metadata"_s, i18nc("@action", "Refresh Metadata from File"), u"view-refresh"_s, {});
 
     // Apply the user's configured shortcuts to everything set up above.
     readSettings();

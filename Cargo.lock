@@ -581,6 +581,7 @@ dependencies = [
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
+ "oh_playlist_editor_core",
 ]
 
 [[package]]
