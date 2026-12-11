@@ -77,6 +77,9 @@ jobs:
           CMAKE_ARGS: -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
         run: packaging/appimage/build-appimage.sh build-appimage
 
+      - name: Smoke-test AppImage
+        run: packaging/appimage/smoke-test.sh build-appimage/*.AppImage
+
       - uses: actions/upload-artifact@v7
         with:
           name: appimage

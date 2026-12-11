@@ -26,6 +26,7 @@ cargo fmt --all                                     # format (CI runs --check)
 reuse lint                                          # licensing headers
 cargo deny check                                    # dependency licenses/advisories
 packaging/appimage/build-appimage.sh                # AppImage into build-appimage/
+packaging/appimage/smoke-test.sh build-appimage/*.AppImage  # start it headless
 ```
 
 All of the above must pass before a milestone commit: zero warnings (Rust,

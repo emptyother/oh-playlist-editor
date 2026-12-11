@@ -45,6 +45,13 @@ copy_plugin() { # $1: path relative to the Qt plugin directory
 copy_plugin kf6/kirigami/platform/org.kde.desktop.so    # Kirigami desktop integration
 copy_plugin kiconthemes6/iconengines/KIconEnginePlugin.so # KDE icon engine (recolouring)
 copy_plugin styles/breeze6.so                           # Breeze QStyle behind org.kde.desktop
+# Native Wayland: without a shell integration the wayland platform plugin
+# fails to load and Qt silently falls back to XWayland.
+copy_plugin wayland-shell-integration/libxdg-shell.so
+copy_plugin wayland-decoration-client/libbradient.so # used if the compositor has no server-side decorations
+for plugin in "$QT_PLUGINS"/wayland-graphics-integration-client/*.so; do # EGL/dmabuf buffers
+    copy_plugin "wayland-graphics-integration-client/$(basename "$plugin")"
+done
 
 echo "==> Fetching linuxdeploy $LINUXDEPLOY_VERSION and plugin-qt $PLUGIN_QT_VERSION"
 mkdir -p "$TOOLS_DIR"
@@ -65,10 +72,17 @@ QMAKE=$(command -v qmake6)
 export QMAKE
 # qmlimportscanner reads these QML files to find the QML modules to bundle.
 export QML_SOURCES_PATHS="$ROOT_DIR/crates/app/qml:$ROOT_DIR/packaging/appimage/qml"
-export EXTRA_PLATFORM_PLUGINS="libqwayland.so"
+# offscreen: lets smoke-test.sh (and CI) start the AppImage without a display.
+export EXTRA_PLATFORM_PLUGINS="libqwayland.so;libqoffscreen.so"
 export EXTRA_QT_MODULES="svg"
 export LINUXDEPLOY_OUTPUT_VERSION="$VERSION"
 export PATH="$TOOLS_DIR:$PATH" # linuxdeploy looks up its plugins on PATH
+
+# Pull in the libraries needed by the plugins copied by hand above.
+deps_only_args=()
+for dir in "$APPDIR"/usr/plugins/*/; do
+    deps_only_args+=(--deploy-deps-only "$dir")
+done
 
 cd "$BUILD_DIR"
 rm -f ./*.AppImage
@@ -77,9 +91,7 @@ linuxdeploy-x86_64.AppImage \
     --executable "$APPDIR/usr/bin/oh-playlist-editor" \
     --desktop-file "$APPDIR/usr/share/applications/$APP_ID.desktop" \
     --icon-file "$APPDIR/usr/share/icons/hicolor/scalable/apps/$APP_ID.svg" \
-    --deploy-deps-only "$APPDIR/usr/plugins/kf6" \
-    --deploy-deps-only "$APPDIR/usr/plugins/kiconthemes6" \
-    --deploy-deps-only "$APPDIR/usr/plugins/styles" \
+    "${deps_only_args[@]}" \
     --plugin qt \
     --output appimage
 

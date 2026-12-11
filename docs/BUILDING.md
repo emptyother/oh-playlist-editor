@@ -68,7 +68,8 @@ no Qt at all.
 ## AppImage
 
 ```bash
-packaging/appimage/build-appimage.sh            # output in build-appimage/
+packaging/appimage/build-appimage.sh                       # output in build-appimage/
+packaging/appimage/smoke-test.sh build-appimage/*.AppImage # starts it without a display
 ```
 
 The script builds a Release configuration and installs it into an AppDir. It
@@ -76,10 +77,21 @@ then downloads pinned releases of
 [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy) and
 [linuxdeploy-plugin-qt](https://github.com/linuxdeploy/linuxdeploy-plugin-qt)
 and bundles Qt, KDE Frameworks and the QML modules. A few plugins are loaded
-by name at runtime, so no dependency scan can find them: the Kirigami desktop
-platform plugin, the KDE icon engine and the Breeze style. The script copies
-those itself. `packaging/appimage/qml/ExtraImports.qml` lists QML modules that
-are only loaded by name, so they get bundled too.
+by name at runtime, so no dependency scan can find them. The script copies
+those itself:
+
+- the Kirigami desktop platform plugin
+- the KDE icon engine
+- the Breeze style
+- the Wayland shell integration (`xdg-shell`). Without it Qt silently falls
+  back to XWayland.
+
+`packaging/appimage/qml/ExtraImports.qml` lists QML modules that are only
+loaded by name, so they get bundled too.
+
+The AppImage also contains Qt's `offscreen` platform plugin. That lets
+`smoke-test.sh` start it without a display and check that it keeps running
+and prints no errors. CI runs this test on every build.
 
 The AppImage is built on Ubuntu 26.04, so it needs a distribution with the
 same or a newer glibc.
@@ -109,6 +121,12 @@ To release:
   `iOS`, `FluentWinUI3`, `io.github.emptyother.oh_playlist_editor`) in the
   AppImage log: harmless, and the build continues. Those are styles for other
   platforms, and our own module is compiled into the binary as a resource.
+- **`qt.qpa.services: Failed to register with host portal ... App info not
+  found`** when running on Wayland: harmless. Qt registers the app ID with
+  the XDG desktop portal, and this fails while
+  `io.github.emptyother.oh_playlist_editor.desktop` is not installed on the
+  system (a development build, or an AppImage that is not integrated into
+  the desktop).
 - **`fatal: no such branch: 'main'` / `No such remote 'origin'`** during CMake
   configure: harmless. ECM's `KDECMakeSettings` asks git for the upstream
   remote to look up KDE translations. The messages disappear once the branch
