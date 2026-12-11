@@ -12,6 +12,7 @@ fn main() {
         "qml/Main.qml",
         "qml/PlaylistTable.qml",
         "qml/FindMissingDialog.qml",
+        "qml/GeneralSettingsPage.qml",
     ]))
     .qt_module("Quick")
     .files(["src/document.rs"])

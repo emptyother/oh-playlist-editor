@@ -23,6 +23,7 @@ qt6-declarative-dev
 qt6-declarative-dev-tools
 qt6-svg-plugins
 qt6-wayland
+qt6-xdgdesktopportal-platformtheme
 qml6-module-qtcore
 qml6-module-qtqml-workerscript
 qml6-module-qtquick-controls
@@ -46,6 +47,7 @@ qml6-module-org-kde-desktop
 qml6-module-org-kde-kirigami
 qml6-module-org-kde-kirigamiaddons-components
 qml6-module-org-kde-kirigamiaddons-formcard
+qml6-module-org-kde-kirigamiaddons-settings
 qml6-module-org-kde-kirigamiaddons-statefulapp
 
 # Look and feel bundled into the AppImage

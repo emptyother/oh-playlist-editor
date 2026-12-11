@@ -52,6 +52,19 @@ copy_plugin wayland-decoration-client/libbradient.so # used if the compositor ha
 for plugin in "$QT_PLUGINS"/wayland-graphics-integration-client/*.so; do # EGL/dmabuf buffers
     copy_plugin "wayland-graphics-integration-client/$(basename "$plugin")"
 done
+# Native (KDE) file dialogs through the XDG desktop portal: the host's
+# Plasma platform theme can't be bundled without KIO and most of KDE.
+copy_plugin platformthemes/libqxdgdesktopportal.so
+mkdir -p "$APPDIR/apprun-hooks"
+cat >"$APPDIR/apprun-hooks/oh-playlist-editor-hook.sh" <<'HOOK'
+# Use the portal platform theme (bundled) instead of KDE's (not bundled), so
+# file dialogs are the desktop's own. A theme the user chose is kept.
+case "${QT_QPA_PLATFORMTHEME:-}" in
+    "" | kde | KDE)
+        export QT_QPA_PLATFORMTHEME=xdgdesktopportal
+        ;;
+esac
+HOOK
 
 echo "==> Fetching linuxdeploy $LINUXDEPLOY_VERSION and plugin-qt $PLUGIN_QT_VERSION"
 mkdir -p "$TOOLS_DIR"

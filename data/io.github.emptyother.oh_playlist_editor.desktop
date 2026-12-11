@@ -11,3 +11,4 @@ Icon=io.github.emptyother.oh_playlist_editor
 Terminal=false
 Categories=Qt;KDE;AudioVideo;Audio;
 Keywords=playlist;m3u;m3u8;pls;xspf;music;
+MimeType=audio/x-mpegurl;application/vnd.apple.mpegurl;audio/x-scpls;application/xspf+xml;

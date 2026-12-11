@@ -9,6 +9,7 @@ import QtQuick
 import org.kde.desktop
 import org.kde.config
 import org.kde.kirigamiaddons.formcard
+import org.kde.kirigamiaddons.settings.private
 import org.kde.kirigamiaddons.statefulapp.private
 
 Item {}

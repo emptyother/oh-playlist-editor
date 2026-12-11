@@ -26,5 +26,23 @@ SPDX-License-Identifier: CC0-1.0
   <content_rating type="oars-1.1"/>
   <provides>
     <binary>oh-playlist-editor</binary>
+    <mediatype>audio/x-mpegurl</mediatype>
+    <mediatype>application/vnd.apple.mpegurl</mediatype>
+    <mediatype>audio/x-scpls</mediatype>
+    <mediatype>application/xspf+xml</mediatype>
   </provides>
+  <releases>
+    <release version="0.1.0" date="2026-12-11">
+      <description>
+        <p>The first release.</p>
+        <ul>
+          <li>Open, edit and save M3U and M3U8 playlists in place; open PLS and XSPF, and save as any of the four formats.</li>
+          <li>Add tracks and folders by drag and drop, remove, reorder, sort and filter them, with undo and redo for every change.</li>
+          <li>Relative or absolute paths per track, recomputed when saving to another folder.</li>
+          <li>Missing files are marked; relink them with Locate, smart relink of moved folders, or Find Missing Files.</li>
+          <li>Warnings for tracks that Navidrome would skip.</li>
+        </ul>
+      </description>
+    </release>
+  </releases>
 </component>

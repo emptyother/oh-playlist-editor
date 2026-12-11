@@ -163,6 +163,11 @@ pub mod qobject {
         #[qproperty(QUrl, music_folder, READ, WRITE = set_music_folder, NOTIFY)]
         /// Whether "Find missing" is running.
         #[qproperty(bool, searching, READ, NOTIFY)]
+        /// Preference: path mode of added tracks (relative by default).
+        #[qproperty(bool, relative_paths, READ, WRITE, NOTIFY)]
+        /// Preference: save `.m3u` files in the encoding they were read in
+        /// (Windows-1252) instead of UTF-8.
+        #[qproperty(bool, keep_encoding, READ, WRITE, NOTIFY)]
         type Document = super::DocumentRust;
 
         /// Opening or saving failed (`failure` is a `Failure` value).
@@ -487,6 +492,8 @@ pub struct DocumentRust {
     missing_only: bool,
     music_folder: QUrl,
     searching: bool,
+    relative_paths: bool,
+    keep_encoding: bool,
 }
 
 impl Default for DocumentRust {
@@ -525,6 +532,8 @@ impl Default for DocumentRust {
             missing_only: false,
             music_folder: QUrl::default(),
             searching: false,
+            relative_paths: true,
+            keep_encoding: false,
         }
     }
 }
@@ -1186,7 +1195,11 @@ impl qobject::Document {
     fn save_to(mut self: Pin<&mut Self>, path: &Path, format: Format) -> bool {
         let mounts = self.mounts.clone();
         let options = SaveOptions {
-            m3u_encoding: M3uEncoding::Utf8,
+            m3u_encoding: if self.keep_encoding {
+                M3uEncoding::KeepOriginal
+            } else {
+                M3uEncoding::Utf8
+            },
             mounts: &mounts,
         };
         let result = self
@@ -1303,11 +1316,16 @@ impl qobject::Document {
         if self.generation.load(Ordering::SeqCst) != generation || found.is_empty() {
             return;
         }
+        let path_mode = if self.relative_paths {
+            PathMode::Relative
+        } else {
+            PathMode::Absolute
+        };
         let entries = found
             .into_iter()
             .map(|file| NewEntry {
                 location: Location::Local(file.path),
-                path_mode: PathMode::default(),
+                path_mode,
                 meta: file.meta,
             })
             .collect();

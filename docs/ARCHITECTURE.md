@@ -150,6 +150,13 @@ round trips.
   keyboard and mouse selection, dragging rows to move them and dropping
   files from Dolphin. Column layout and recent files are kept in
   `~/.local/state/oh-playlist-editor.ini` as JSON text.
+- **Preferences** (M4): a Kirigami Addons `ConfigurationView` (the Settings
+  window, opened by "Configure Plaister…") with a General page
+  (`GeneralSettingsPage.qml`: path mode of added tracks, keeping the `.m3u`
+  encoding, the music folder) and the keyboard shortcuts. They are kept in
+  `~/.config/oh-playlist-editor.ini` and bound to `Document` properties, so
+  changes apply at once. Shortcuts stay in KConfig's
+  `~/.config/oh-playlist-editorrc`, which Kirigami Addons manages.
 
 ## Decisions
 
@@ -174,7 +181,9 @@ Made while refining `Prompt.md` (December 2026):
 | Quit | Kirigami Addons' built-in Quit calls `QCoreApplication::exit()`, which skips the window's close handling and the "Save changes?" prompt. The app replaces it with a Quit action that closes the window. |
 | Adding files | Dropped or added files go before the drop position (at the end while a filter is active) and become the selection. Dropping a single playlist file opens it instead. |
 | Relinking and path mode | A relinked entry keeps its path mode, like every other edit: an absolute entry stays absolute. "Make Path Relative" on the selection changes that, as its own undo step. |
-| Music folder (M3) | Chosen in "Find Missing Files…" and kept in the state file until the M4 preferences page. Until one is chosen, there is no Navidrome warning. |
+| Music folder | Chosen in "Find Missing Files…" or in the settings, and kept with the preferences (moved over from the state file where M3 kept it). Until one is chosen, there is no Navidrome warning. |
+| File dialogs in the AppImage (M4) | Qt's XDG desktop portal platform theme is bundled and selected by an AppRun hook, so the dialogs are the desktop's own. Without a portal Qt falls back to its own dialogs. |
+| MIME types (M4) | `audio/x-mpegurl`, `application/vnd.apple.mpegurl`, `audio/x-scpls` and `application/xspf+xml`, so file managers offer Plaister for all four formats. |
 
 ## Compatibility target: Navidrome (and Symfonium through it)
 
@@ -236,9 +245,9 @@ Each milestone ends with a commit, and the build must be warning-free.
   - Locate…, smart relink and Find missing (file name → name without
     extension → tags ±3 s) with a dialog to confirm candidates.
   - Make relative/absolute, the mount-point hint and the Navidrome warning.
-- **M4 – Polish and release**:
+- **M4 – Polish and release** *(done; the release tag is pushed separately)*:
   - Native KDE file dialogs in the AppImage (bundle the XDG desktop portal
-    platform theme; it falls back to Qt's own QML dialogs today).
+    platform theme).
   - Preferences page (path mode, encoding, music root).
   - MIME types in the `.desktop` file (including
     `application/vnd.apple.mpegurl`).

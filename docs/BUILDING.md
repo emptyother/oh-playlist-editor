@@ -85,6 +85,11 @@ those itself:
 - the Breeze style
 - the Wayland shell integration (`xdg-shell`). Without it Qt silently falls
   back to XWayland.
+- the XDG desktop portal platform theme (`libqxdgdesktopportal.so`, from
+  `qt6-xdgdesktopportal-platformtheme`). An AppRun hook selects it unless
+  the user chose another theme, so file dialogs come from the desktop's
+  portal (KDE's own dialogs on Plasma). The host's Plasma platform theme
+  can't be bundled without KIO and much of KDE.
 
 `packaging/appimage/qml/ExtraImports.qml` lists QML modules that are only
 loaded by name, so they get bundled too.

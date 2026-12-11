@@ -46,6 +46,9 @@ void App::setupActions()
     standard(KStandardActions::Redo);
     standard(KStandardActions::SelectAll);
     standard(KStandardActions::Find);
+    // Opens the preferences page (Main.qml); not AbstractKirigamiApplication's
+    // configurationView, which is only looked at when the actions are set up.
+    standard(KStandardActions::Preferences);
 
     const auto custom = [collection](const QString &name, const QString &text, const QString &icon, const QKeySequence &shortcut) {
         auto action = collection->addAction(name, new QAction(QIcon::fromTheme(icon), text, collection));

@@ -12,7 +12,7 @@ edits the actual `.m3u`/`.m3u8` files (and opens PLS and XSPF too), so the
 playlists you keep next to your music stay the source of truth. This also
 holds for servers that read them from disk, such as Navidrome.
 
-Features (some still planned):
+Features:
 
 - Read and write M3U/M3U8 with relative or absolute paths, per entry. Paths
   are recomputed on "Save As" to another folder.
@@ -23,10 +23,9 @@ Features (some still planned):
 - Reads tags (artist, title, album, track, duration) but never modifies your
   audio files.
 
-**Status:** early development. Opening, editing (add by drag and drop,
-remove, move, sort, filter, undo/redo), saving, and finding and relinking
-missing files work (milestone M3). Preferences and the first release come
-next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+**Status:** version 0.1.0. Opening, editing (add by drag and drop, remove,
+move, sort, filter, undo/redo), saving, finding and relinking missing files
+and the preferences work. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Building
 

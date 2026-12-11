@@ -10,6 +10,7 @@ import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.coreaddons as Core
+import org.kde.kirigamiaddons.settings as KirigamiSettings
 import org.kde.kirigamiaddons.statefulapp as StatefulApp
 import io.github.emptyother.oh_playlist_editor
 
@@ -53,7 +54,9 @@ StatefulApp.StatefulWindow {
     Document {
         id: document
 
-        musicFolder: settings.musicFolder
+        musicFolder: preferences.musicFolder
+        relativePaths: preferences.relativePaths
+        keepEncoding: preferences.keepEncoding
 
         onOperationFailed: (failure, path, detail) => {
             const name = path === "" ? root.displayName : path;
@@ -122,7 +125,7 @@ StatefulApp.StatefulWindow {
             } else if (searched === 0) {
                 root.showMessage(Kirigami.MessageType.Information, i18nc("@info", "No tracks are missing."));
             } else {
-                root.showMessage(Kirigami.MessageType.Information, i18ncp("@info %2 is a folder", "The missing track was not found in %2.", "None of the %1 missing tracks were found in %2.", searched, root.pathOf(settings.musicFolder)));
+                root.showMessage(Kirigami.MessageType.Information, i18ncp("@info %2 is a folder", "The missing track was not found in %2.", "None of the %1 missing tracks were found in %2.", searched, root.pathOf(preferences.musicFolder)));
             }
         }
     }
@@ -136,9 +139,41 @@ StatefulApp.StatefulWindow {
         property string recentFiles: "[]"
         property string hiddenColumns: "[]"
         property string columnWidths: "{}"
-        /// URL of the folder "Find Missing Files" searches, and that
-        /// Navidrome's library is assumed to be.
+        /// Where the music folder was kept before it became a preference;
+        /// moved over once (see Component.onCompleted).
         property string musicFolder: ""
+    }
+
+    // Preferences (the settings window).
+    Settings {
+        id: preferences
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/oh-playlist-editor.ini"
+        /// Path mode of added tracks.
+        property bool relativePaths: true
+        /// Save .m3u files in their original encoding instead of UTF-8.
+        property bool keepEncoding: false
+        /// URL of the folder "Find Missing Files" searches, taken to be
+        /// Navidrome's library.
+        property string musicFolder: ""
+    }
+
+    KirigamiSettings.ConfigurationView {
+        id: configurationView
+        window: root
+        modules: [
+            KirigamiSettings.ConfigurationModule {
+                moduleId: "general"
+                text: i18nc("@action:button settings page", "General")
+                icon.name: "configure"
+                page: () => Qt.createComponent("io.github.emptyother.oh_playlist_editor", "GeneralSettingsPage")
+                initialProperties: () => ({
+                        preferences: preferences
+                    })
+            },
+            KirigamiSettings.ShortcutsConfigurationModule {
+                application: root.application
+            }
+        ]
     }
 
     readonly property var recentFiles: parseJson(settings.recentFiles, []).filter(url => typeof url === "string")
@@ -288,11 +323,16 @@ StatefulApp.StatefulWindow {
             "edit_find_missing": () => findFolderDialog.open(),
             "edit_make_relative": () => document.setSelectedPathMode(true),
             "edit_make_absolute": () => document.setSelectedPathMode(false),
-            "view_check_files": () => document.checkFiles()
+            "view_check_files": () => document.checkFiles(),
+            "options_configure": () => configurationView.open()
         };
         for (const name in handlers) {
             action(name).triggered.connect(handlers[name]);
         }
+        if (preferences.musicFolder === "" && settings.musicFolder !== "") {
+            preferences.musicFolder = settings.musicFolder;
+        }
+        settings.musicFolder = "";
         if (initialUrl.toString() !== "") {
             openUrl(initialUrl);
         }
@@ -438,9 +478,9 @@ StatefulApp.StatefulWindow {
     FolderDialog {
         id: findFolderDialog
         title: i18nc("@title:window", "Find Missing Files In")
-        currentFolder: settings.musicFolder !== "" ? settings.musicFolder : StandardPaths.writableLocation(StandardPaths.MusicLocation)
+        currentFolder: preferences.musicFolder !== "" ? preferences.musicFolder : StandardPaths.writableLocation(StandardPaths.MusicLocation)
         onAccepted: {
-            settings.musicFolder = selectedFolder.toString();
+            preferences.musicFolder = selectedFolder.toString();
             message.visible = false;
             document.findMissing(selectedFolder);
         }
@@ -548,6 +588,9 @@ StatefulApp.StatefulWindow {
             },
             Kirigami.Action {
                 separator: true
+            },
+            Kirigami.Action {
+                fromQAction: root.action("options_configure")
             },
             Kirigami.Action {
                 fromQAction: root.action("options_configure_keybinding")
