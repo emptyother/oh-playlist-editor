@@ -1,0 +1,23 @@
+#EXTM3U
+#PLAYLIST:Fixture – æøå
+# A comment in the header
+#EXTALBUMARTURL:cover.jpg
+#EXTGRP:Album
+#EXTINF:1,Æsj Band - Blå bær
+../music/Æsj Band/Første album/01 - Blå bær.mp3
+#EXTINF:1,Æsj Band - Søt ørret
+../music/Æsj Band/Første album/02 - Søt ørret.flac
+# Other artist
+#EXTINF:1 tvg-id="x",Other Artist - Single
+../music/Other Artist/Single.ogg
+#EXTINF:1,Other Artist - Space Song
+../music/Other Artist/Space Song.opus
+#EXTINF:1,Other Artist - Disc Two
+../music/Other Artist/Disc Two.m4a
+#EXTINF:-1,Radio
+http://radio.example/stream
+#EXTINF:-1,Missing
+../music/Nobody/Missing.mp3
+#EXTINF:-1,Windows
+C:\Music\Windows.mp3
+# trailer comment

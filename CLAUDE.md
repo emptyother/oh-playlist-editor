@@ -40,6 +40,8 @@ C++, QML), clippy clean, fmt clean, `reuse lint` clean.
   `AbstractKirigamiApplication` subclass). Keep it thin.
 - `CMakeLists.txt`: builds the shim, links the Rust staticlib through
   cxx-qt-cmake (Corrosion), installs data files.
+- `fixtures/`: test playlists and tagged audio files for core's integration
+  tests; regenerate audio with `fixtures/generate.sh` (ffmpeg).
 - `data/`: `.desktop`, AppStream metainfo, icon. `packaging/`: build
   dependency list and AppImage script. `.github/workflows/`: CI and release.
 

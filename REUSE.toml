@@ -18,3 +18,8 @@ SPDX-License-Identifier = "CC0-1.0"
 path = "Prompt.md"
 SPDX-FileCopyrightText = "2026 Tom André \"emptyother\" Vibeto"
 SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = ["fixtures/music/**", "fixtures/playlists/**"]
+SPDX-FileCopyrightText = "2026 Tom André \"emptyother\" Vibeto"
+SPDX-License-Identifier = "CC0-1.0"

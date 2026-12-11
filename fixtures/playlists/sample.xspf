@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<playlist version="1" xmlns="http://xspf.org/ns/0/">
+  <title>Fixture – æøå</title>
+  <creator>Plaister tests</creator>
+  <trackList>
+    <track>
+      <location>../music/%C3%86sj%20Band/F%C3%B8rste%20album/01%20-%20Bl%C3%A5%20b%C3%A6r.mp3</location>
+      <title>Blå bær</title>
+      <creator>Æsj Band</creator>
+      <album>Første album</album>
+      <trackNum>1</trackNum>
+      <duration>1000</duration>
+    </track>
+    <track>
+      <location>../music/Other%20Artist/Disc%20Two.m4a</location>
+      <title>Disc Two</title>
+      <creator>Other Artist</creator>
+      <duration>1000</duration>
+      <extension application="http://example.org/app"><x/></extension>
+    </track>
+  </trackList>
+</playlist>

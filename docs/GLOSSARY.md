@@ -53,14 +53,39 @@ SPDX-License-Identifier: GPL-3.0-or-later
 : A line starting with `#EXT` (or `#PLAYLIST:` etc.). Unknown directives are
   preserved.
 
-**Header lines / attached lines**
+**Header lines / attached lines / trailer**
 : Comment and unknown-directive lines before the first entry are *header
   lines* and stay at the top. Lines between entries are *attached* to the
-  entry that follows them, and move or disappear together with it.
+  entry that follows them, and move or disappear together with it. Lines
+  after the last entry are the *trailer* and stay at the bottom.
+
+**Entry directive**
+: A directive that describes the entry after it: `#EXTGRP`, `#EXTALB`,
+  `#EXTART`, `#EXTGENRE`, `#EXTVLCOPT`, `#EXTBYT`, `#EXTBIN`, `#EXTIMG`,
+  `#KODIPROP`. Before the first entry these are attached to it rather than
+  kept as header lines. `#EXTALBUMARTURL` describes the playlist, so it is a
+  header line.
+
+**`#EXTINF` attributes**
+: Extra `key="value"` pairs between the duration and the comma, as in
+  `#EXTINF:-1 tvg-id="x",Name` (IPTV lists). They are kept and written back.
+
+**Display text**
+: The title shown for an entry and written after the comma of `#EXTINF`. It
+  is the `#EXTINF` text from the file if there is one, else "Artist - Title"
+  from the tags, else the file name without extension.
+
+**Backslash conversion**
+: When reading, backslashes in a path are turned into `/` (`Sub\a.mp3` →
+  `Sub/a.mp3`), since playlists made on Windows use them. Paths with a drive
+  letter (`C:\…`) or UNC prefix (`\\server\…`) are *foreign* instead. Paths are
+  always written with `/`.
 
 **Encoding detection**
-: When reading `.m3u`: valid UTF-8 is taken as UTF-8, and anything else as
-  Windows-1252 (a superset of Latin-1). `.m3u8` is always UTF-8.
+: When reading: a byte order mark decides (UTF-8 or UTF-16). Without one,
+  valid UTF-8 is taken as UTF-8, and anything else as Windows-1252 (a
+  superset of Latin-1). When writing, `.m3u8` and XSPF are always UTF-8;
+  `.m3u` and PLS are UTF-8 unless the "keep original" setting applies.
 
 **Atomic save**
 : Writing to a temporary file in the same folder and renaming it over the
@@ -91,11 +116,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
 **Command / undo history**
 : Every edit is a command that can be applied and reverted. The history
   keeps a *clean index*, the position at the last save. The document is
-  modified exactly when the current position differs from it.
+  modified exactly when the current position differs from it. A new edit
+  after undo discards the redo stack; if the saved state was in it, the
+  document stays modified until it is saved again.
+
+**Tags attached after open**
+: Tags read in the background after a playlist is opened are stored on the
+  entries without an undo step and without marking the document modified.
+  They only fill in display text and duration where the file had none.
 
 **Document**
-: The QObject that represents the open playlist to QML (file name, modified
-  flag, counts, open/save/undo).
+: In core: the open playlist together with its file path, format, source
+  encoding and undo history. All edits go through it. In the app: the
+  QObject that represents it to QML (file name, modified flag, counts,
+  open/save/undo).
 
 **C++ shim**
 : The small amount of C++ in `crates/app/cpp/`. It is only there where a KDE

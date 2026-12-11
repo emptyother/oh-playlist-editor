@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Tom André "emptyother" Vibeto
+# SPDX-License-Identifier: CC0-1.0
+
+# Test fixtures are compared byte for byte (CRLF, Windows-1252): never let
+# git convert line endings or encodings.
+fixtures/** -text
