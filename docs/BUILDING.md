@@ -105,6 +105,10 @@ To release:
 - **`warning: ... Neither mold, lld, nor gold linkers were found`** during
   the Cargo build: install `lld`. cxx-qt-build wants a linker other than GNU
   ld.bfd, and Ubuntu 26.04 no longer ships gold.
+- **`ERROR: Missing qml module: QtQuick.Controls.Windows`** (also `macOS`,
+  `iOS`, `FluentWinUI3`, `io.github.emptyother.oh_playlist_editor`) in the
+  AppImage log: harmless, and the build continues. Those are styles for other
+  platforms, and our own module is compiled into the binary as a resource.
 - **`fatal: no such branch: 'main'` / `No such remote 'origin'`** during CMake
   configure: harmless. ECM's `KDECMakeSettings` asks git for the upstream
   remote to look up KDE translations. The messages disappear once the branch
