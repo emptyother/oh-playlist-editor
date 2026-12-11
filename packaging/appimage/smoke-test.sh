@@ -19,6 +19,7 @@ trap 'rm -rf "$LOG" "$RUNTIME_DIR"' EXIT
 
 export APPIMAGE_EXTRACT_AND_RUN=1 # containers have no FUSE
 export QT_QPA_PLATFORM=offscreen
+export LANG=C.UTF-8 # CI containers default to the C locale, which Qt warns about
 export XDG_RUNTIME_DIR="$RUNTIME_DIR"
 
 status=0
