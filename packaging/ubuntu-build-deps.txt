@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: 2026 Tom André "emptyother" Vibeto
+# SPDX-License-Identifier: CC0-1.0
+#
+# Ubuntu/Kubuntu 26.04 packages needed to build, test and package Plaister.
+# One package per line; lines starting with '#' are ignored. Used by CI and:
+#   sudo apt install $(grep -v '^#' packaging/ubuntu-build-deps.txt)
+
+# Toolchain
+build-essential
+pkg-config
+cmake
+ninja-build
+lld
+git
+ca-certificates
+curl
+file
+rustup
+
+# Qt 6
+qt6-base-dev
+qt6-declarative-dev
+qt6-declarative-dev-tools
+qt6-wayland
+qml6-module-qtcore
+qml6-module-qtqml-workerscript
+qml6-module-qtquick-controls
+qml6-module-qtquick-dialogs
+qml6-module-qtquick-layouts
+qml6-module-qtquick-templates
+qml6-module-qtquick-window
+
+# KDE Frameworks 6 and Kirigami Addons
+extra-cmake-modules
+gettext
+libkf6config-dev
+libkf6coreaddons-dev
+libkf6i18n-dev
+libkf6qqc2desktopstyle-dev
+libkirigami-dev
+kirigami-addons-dev
+qml6-module-org-kde-config
+qml6-module-org-kde-coreaddons
+qml6-module-org-kde-desktop
+qml6-module-org-kde-kirigami
+qml6-module-org-kde-kirigamiaddons-components
+qml6-module-org-kde-kirigamiaddons-formcard
+qml6-module-org-kde-kirigamiaddons-statefulapp
+
+# Look and feel bundled into the AppImage
+kde-style-breeze
+kf6-breeze-icon-theme
+libkf6iconthemes-bin
+
+# Validation of the desktop file and AppStream metadata
+appstream
+desktop-file-utils

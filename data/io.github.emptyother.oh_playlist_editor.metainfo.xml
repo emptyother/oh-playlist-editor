@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 Tom André "emptyother" Vibeto
+SPDX-License-Identifier: CC0-1.0
+-->
+<component type="desktop-application">
+  <id>io.github.emptyother.oh_playlist_editor</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Plaister</name>
+  <summary>Edit music playlist files in place</summary>
+  <developer id="io.github.emptyother">
+    <name>Tom André Vibeto</name>
+  </developer>
+  <description>
+    <p>
+      Plaister edits M3U, M3U8, PLS and XSPF playlist files directly, instead of
+      importing them into a music library database. It keeps relative paths
+      working, finds and relinks missing tracks, and never modifies your audio
+      files.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.emptyother.oh_playlist_editor.desktop</launchable>
+  <url type="homepage">https://github.com/emptyother/oh-playlist-editor</url>
+  <url type="bugtracker">https://github.com/emptyother/oh-playlist-editor/issues</url>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>oh-playlist-editor</binary>
+  </provides>
+</component>

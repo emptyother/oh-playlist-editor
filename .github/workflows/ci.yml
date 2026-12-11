@@ -1,0 +1,84 @@
+# SPDX-FileCopyrightText: 2026 Tom André "emptyother" Vibeto
+# SPDX-License-Identifier: CC0-1.0
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # release.yml reuses this workflow to build the AppImage it publishes.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  reuse:
+    name: REUSE compliance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: fsfe/reuse-action@v6
+
+  cargo-deny:
+    name: Dependency licenses and advisories
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+
+  build:
+    name: Build, test and package (Ubuntu 26.04)
+    runs-on: ubuntu-latest
+    # Build on the release we target (Kubuntu 26.04), whatever images the
+    # GitHub runners themselves have.
+    container: ubuntu:26.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Install git (needed by checkout)
+        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+
+      - uses: actions/checkout@v7
+
+      - name: Install build dependencies
+        run: grep -v '^#' packaging/ubuntu-build-deps.txt | xargs apt-get install -y --no-install-recommends
+
+      - name: Set up Rust
+        run: |
+          rustup default stable
+          rustup component add rustfmt clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Tests
+        run: cargo test --workspace --locked
+
+      - name: Validate desktop file and AppStream metadata
+        run: |
+          desktop-file-validate data/*.desktop
+          appstreamcli validate --no-net --explain data/*.metainfo.xml
+
+      - name: Build AppImage
+        env:
+          CMAKE_ARGS: -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+        run: packaging/appimage/build-appimage.sh build-appimage
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: appimage
+          path: build-appimage/*.AppImage
+          if-no-files-found: error

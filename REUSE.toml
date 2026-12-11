@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2026 Tom André "emptyother" Vibeto
+# SPDX-License-Identifier: CC0-1.0
+#
+# Licensing for files that cannot carry an SPDX header themselves.
+# See https://reuse.software/spec/ and run `reuse lint` to check.
+
+version = 1
+SPDX-PackageName = "oh-playlist-editor"
+SPDX-PackageSupplier = "Tom André \"emptyother\" Vibeto"
+SPDX-PackageDownloadLocation = "https://github.com/emptyother/oh-playlist-editor"
+
+[[annotations]]
+path = "Cargo.lock"
+SPDX-FileCopyrightText = "2026 Tom André \"emptyother\" Vibeto"
+SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = "Prompt.md"
+SPDX-FileCopyrightText = "2026 Tom André \"emptyother\" Vibeto"
+SPDX-License-Identifier = "GPL-3.0-or-later"

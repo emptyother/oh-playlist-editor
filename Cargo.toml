@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 Tom André "emptyother" Vibeto
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/app"]
+
+# The first `version` line in this file is the single source of truth for the
+# application version: CMakeLists.txt reads it from here.
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-3.0-or-later"
+authors = ["Tom André \"emptyother\" Vibeto"]
+repository = "https://github.com/emptyother/oh-playlist-editor"
+
+[workspace.dependencies]
+# CXX-Qt changes its API between minor releases: keep these on one minor
+# version and read the matching book (https://kdab.github.io/cxx-qt/book/)
+# before touching bridge code. CMakeLists.txt pins cxx-qt-cmake to the same.
+cxx = "1.0.176"
+cxx-qt = "0.10"
+cxx-qt-lib = { version = "0.10", features = ["qt_full"] }
+cxx-qt-build = "0.10"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+
+[profile.release]
+lto = "thin"

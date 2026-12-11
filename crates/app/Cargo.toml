@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2026 Tom André "emptyother" Vibeto
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[package]
+name = "oh_playlist_editor_app"
+description = "Qt/Kirigami front-end of Plaister: CXX-Qt bridge objects and QML."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+# CMake (via cxx-qt-cmake/Corrosion) links this static library into the
+# `oh-playlist-editor` executable together with the C++ shim in cpp/.
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+cxx.workspace = true
+cxx-qt.workspace = true
+cxx-qt-lib.workspace = true
+
+[build-dependencies]
+cxx-qt-build.workspace = true
+
+[lints]
+workspace = true

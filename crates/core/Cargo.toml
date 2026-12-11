@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 Tom André "emptyother" Vibeto
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[package]
+name = "oh_playlist_editor_core"
+description = "Playlist model, parsers/writers, path logic and undo history for Plaister. No Qt."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true
