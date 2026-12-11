@@ -86,17 +86,21 @@ those itself:
 - the Wayland shell integration (`xdg-shell`). Without it Qt silently falls
   back to XWayland.
 - the XDG desktop portal platform theme (`libqxdgdesktopportal.so`, from
-  `qt6-xdgdesktopportal-platformtheme`). An AppRun hook selects it unless
-  the user chose another theme, so file dialogs come from the desktop's
-  portal (KDE's own dialogs on Plasma). The host's Plasma platform theme
-  can't be bundled without KIO and much of KDE.
+  `qt6-xdgdesktopportal-platformtheme`). An AppRun hook selects it when a
+  D-Bus session bus is there and the user chose no other theme, so file
+  dialogs come from the desktop's portal (KDE's own dialogs on Plasma).
+  Without a bus there is no portal, and the theme would only print errors.
+  The host's Plasma platform theme can't be bundled without KIO and much of
+  KDE.
 
 `packaging/appimage/qml/ExtraImports.qml` lists QML modules that are only
 loaded by name, so they get bundled too.
 
 The AppImage also contains Qt's `offscreen` platform plugin. That lets
 `smoke-test.sh` start it without a display and check that it keeps running
-and prints no errors. CI runs this test on every build.
+and prints no errors. The test gives it a bare environment (no session bus,
+display or desktop variables), so a local run checks the same as CI, which
+runs this test on every build.
 
 The AppImage is built on Ubuntu 26.04, so it needs a distribution with the
 same or a newer glibc.

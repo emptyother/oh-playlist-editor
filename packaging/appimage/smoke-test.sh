@@ -17,13 +17,19 @@ LOG=$(mktemp)
 RUNTIME_DIR=$(mktemp -d)
 trap 'rm -rf "$LOG" "$RUNTIME_DIR"' EXIT
 
-export APPIMAGE_EXTRACT_AND_RUN=1 # containers have no FUSE
-export QT_QPA_PLATFORM=offscreen
-export LANG=C.UTF-8 # CI containers default to the C locale, which Qt warns about
-export XDG_RUNTIME_DIR="$RUNTIME_DIR"
-
+# The AppImage gets a bare environment, like a CI container's: no session
+# bus, display or desktop variables, so a local run tests what CI tests.
+# APPIMAGE_EXTRACT_AND_RUN: containers have no FUSE. LANG: CI containers
+# default to the C locale, which Qt warns about.
 status=0
-timeout --kill-after=5 "$RUN_SECONDS" "$APPIMAGE" >"$LOG" 2>&1 || status=$?
+env -i \
+    PATH="$PATH" \
+    HOME="$HOME" \
+    APPIMAGE_EXTRACT_AND_RUN=1 \
+    QT_QPA_PLATFORM=offscreen \
+    LANG=C.UTF-8 \
+    XDG_RUNTIME_DIR="$RUNTIME_DIR" \
+    timeout --kill-after=5 "$RUN_SECONDS" "$APPIMAGE" >"$LOG" 2>&1 || status=$?
 
 echo "---- AppImage output ----"
 cat "$LOG"

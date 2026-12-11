@@ -182,7 +182,7 @@ Made while refining `Prompt.md` (December 2026):
 | Adding files | Dropped or added files go before the drop position (at the end while a filter is active) and become the selection. Dropping a single playlist file opens it instead. |
 | Relinking and path mode | A relinked entry keeps its path mode, like every other edit: an absolute entry stays absolute. "Make Path Relative" on the selection changes that, as its own undo step. |
 | Music folder | Chosen in "Find Missing Files…" or in the settings, and kept with the preferences (moved over from the state file where M3 kept it). Until one is chosen, there is no Navidrome warning. |
-| File dialogs in the AppImage (M4) | Qt's XDG desktop portal platform theme is bundled and selected by an AppRun hook, so the dialogs are the desktop's own. Without a portal Qt falls back to its own dialogs. |
+| File dialogs in the AppImage (M4) | Qt's XDG desktop portal platform theme is bundled and selected by an AppRun hook when a D-Bus session bus is there, so the dialogs are the desktop's own. Without a portal Qt falls back to its own dialogs. |
 | MIME types (M4) | `audio/x-mpegurl`, `application/vnd.apple.mpegurl`, `audio/x-scpls` and `application/xspf+xml`, so file managers offer Plaister for all four formats. |
 
 ## Compatibility target: Navidrome (and Symfonium through it)

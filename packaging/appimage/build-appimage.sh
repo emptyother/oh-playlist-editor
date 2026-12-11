@@ -58,12 +58,15 @@ copy_plugin platformthemes/libqxdgdesktopportal.so
 mkdir -p "$APPDIR/apprun-hooks"
 cat >"$APPDIR/apprun-hooks/oh-playlist-editor-hook.sh" <<'HOOK'
 # Use the portal platform theme (bundled) instead of KDE's (not bundled), so
-# file dialogs are the desktop's own. A theme the user chose is kept.
-case "${QT_QPA_PLATFORMTHEME:-}" in
-    "" | kde | KDE)
-        export QT_QPA_PLATFORMTHEME=xdgdesktopportal
-        ;;
-esac
+# file dialogs are the desktop's own. A theme the user chose is kept, and
+# without a session bus there is no portal to ask, so nothing is changed.
+if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ]; then
+    case "${QT_QPA_PLATFORMTHEME:-}" in
+        "" | kde | KDE)
+            export QT_QPA_PLATFORMTHEME=xdgdesktopportal
+            ;;
+    esac
+fi
 HOOK
 
 echo "==> Fetching linuxdeploy $LINUXDEPLOY_VERSION and plugin-qt $PLUGIN_QT_VERSION"
