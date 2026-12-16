@@ -41,7 +41,7 @@ use oh_playlist_editor_core::paths::{self, MountTable, RenderHint};
 use oh_playlist_editor_core::relink::{self, PrefixChange};
 use oh_playlist_editor_core::scan::{self, ScannedFile};
 use oh_playlist_editor_core::search::{self, Found, MatchKind, Wanted};
-use oh_playlist_editor_core::validate::{self, EntryStatus, StatusCache};
+use oh_playlist_editor_core::validate::{self, EntryStatus, FileActions, Reveal, StatusCache};
 use oh_playlist_editor_core::view::{self, Filter, RowView, SortColumn, ViewContext};
 
 #[cxx_qt::bridge]
@@ -241,6 +241,19 @@ pub mod qobject {
         /// Whether the file of `row` is missing (or unusable).
         #[qinvokable]
         fn is_missing(self: &Document, row: i32) -> bool;
+        /// "Show in Folder" for `row`, checked now: the file (or folder) to
+        /// select, or just the folder if the file is gone (see
+        /// `revealSelects`). Empty if there is nothing to show.
+        #[qinvokable]
+        fn reveal_url(self: &Document, row: i32) -> QUrl;
+        /// Whether `revealUrl(row)` is an item to select in its folder,
+        /// rather than the folder to open.
+        #[qinvokable]
+        fn reveal_selects(self: &Document, row: i32) -> bool;
+        /// "Open With" for `row`, checked now: the file, or empty if it is
+        /// not a readable file.
+        #[qinvokable]
+        fn open_with_url(self: &Document, row: i32) -> QUrl;
 
         /// Adds audio files and folders (recursively) before `row`, or at
         /// the end if `row` is -1 or a filter is active. Runs in the
@@ -815,9 +828,7 @@ impl qobject::Document {
             .map(Path::to_path_buf)
             .or_else(|| self.music_root.clone())
             .or_else(|| self.document.path().map(formats::playlist_dir));
-        folder.map_or_else(QUrl::default, |folder| {
-            QUrl::from(paths::to_file_uri(&folder).as_str())
-        })
+        folder.map_or_else(QUrl::default, |folder| file_url(&folder))
     }
 
     fn locate(mut self: Pin<&mut Self>, row: i32, url: &QUrl) {
@@ -1002,6 +1013,32 @@ impl qobject::Document {
             .first()
             .and_then(|id| self.document.playlist().entry(*id))
             .is_some_and(|entry| self.status.get(entry).is_some_and(EntryStatus::is_problem))
+    }
+
+    /// What "Show in Folder" and "Open With" can do for `row` now.
+    fn file_actions_of(&self, row: i32) -> FileActions {
+        self.ids_of_rows(row, row)
+            .first()
+            .and_then(|id| self.document.playlist().entry(*id))
+            .map(|entry| validate::file_actions(&entry.location))
+            .unwrap_or_default()
+    }
+
+    fn reveal_url(&self, row: i32) -> QUrl {
+        match self.file_actions_of(row).reveal {
+            Some(Reveal::Item(path) | Reveal::Folder(path)) => file_url(&path),
+            None => QUrl::default(),
+        }
+    }
+
+    fn reveal_selects(&self, row: i32) -> bool {
+        matches!(self.file_actions_of(row).reveal, Some(Reveal::Item(_)))
+    }
+
+    fn open_with_url(&self, row: i32) -> QUrl {
+        self.file_actions_of(row)
+            .open
+            .map_or_else(QUrl::default, |path| file_url(&path))
     }
 }
 
@@ -1410,9 +1447,7 @@ impl qobject::Document {
     fn update_properties(mut self: Pin<&mut Self>) {
         let document = &self.document;
         let path = document.path().map(Path::to_path_buf);
-        let file_url = path.as_deref().map_or_else(QUrl::default, |path| {
-            QUrl::from(paths::to_file_uri(path).as_str())
-        });
+        let file_url = path.as_deref().map_or_else(QUrl::default, file_url);
         let file_name = path
             .as_deref()
             .and_then(Path::file_name)
@@ -1591,6 +1626,11 @@ fn ranges(indices: &[usize]) -> Vec<(usize, usize)> {
 fn local_path(url: &QUrl) -> Option<PathBuf> {
     let path = PathBuf::from(String::from(&url.to_local_file()?));
     (!path.as_os_str().is_empty()).then(|| paths::normalize(&path))
+}
+
+/// The `file://` URL of a local path.
+fn file_url(path: &Path) -> QUrl {
+    QUrl::from(paths::to_file_uri(path).as_str())
 }
 
 fn path_qstring(path: &Path) -> QString {

@@ -90,8 +90,15 @@ those itself:
   D-Bus session bus is there and the user chose no other theme, so file
   dialogs come from the desktop's portal (KDE's own dialogs on Plasma).
   Without a bus there is no portal, and the theme would only print errors.
-  The host's Plasma platform theme can't be bundled without KIO and much of
-  KDE.
+  The host's Plasma platform theme can't be bundled without KIO's widget
+  libraries and much of KDE. `main.cpp` puts the old `QT_QPA_PLATFORMTHEME`
+  back once Qt has read it, so applications started with "Open With" do not
+  inherit the portal theme.
+
+KIO (`KIOGui`) and KService are linked for "Show in Folder" and "Open
+With", so linuxdeploy bundles them like any other library. The file manager
+is started through its D-Bus interface (`org.freedesktop.FileManager1`),
+which runs it with the session's environment, not the AppImage's.
 
 `packaging/appimage/qml/ExtraImports.qml` lists QML modules that are only
 loaded by name, so they get bundled too.

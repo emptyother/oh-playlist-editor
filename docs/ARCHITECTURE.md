@@ -30,7 +30,8 @@ oh_playlist_editor_core        crates/core: model · formats · paths · metadat
 - **C++ shim:** the few KDE Frameworks APIs without Rust bindings are used
   here, directly in C++. These are KAboutData, the KI18n QML context and
   Kirigami Addons' `AbstractKirigamiApplication`, which holds the actions and
-  their configurable shortcuts. It contains no logic.
+  their configurable shortcuts, plus the KIO and KService calls behind "Show
+  in Folder" and "Open With". It contains no logic.
 - **Build:** CMake on top, following KDE's pattern for Rust apps. It finds
   KF6/Qt, imports the Rust staticlib through cxx-qt-cmake (Corrosion), links
   the executable and installs the `.desktop` file, metainfo and icon via ECM.
@@ -150,6 +151,16 @@ round trips.
   keyboard and mouse selection, dragging rows to move them and dropping
   files from Dolphin. Column layout and recent files are kept in
   `~/.local/state/oh-playlist-editor.ini` as JSON text.
+- **Show in Folder and Open With** (row menu): when the menu opens,
+  `Document` asks core's `validate::file_actions` what exists now. If the
+  file exists, it is selected in the file manager (`KIO::highlightInFileManager`,
+  i.e. `FileManager1.ShowItems`). If only its folder exists, the folder is
+  opened (`FileManager1.ShowFolders`). If neither exists, the entry is
+  disabled, and so it is for URLs and Windows paths. "Open With" lists the
+  applications registered for the file's MIME type (`KApplicationTrader`) and
+  starts one with `KIO::ApplicationLauncherJob`; it is disabled unless the
+  file is readable. The calls are in `App` (C++ shim), which has no Rust
+  bindings to them.
 - **Preferences** (M4): a Kirigami Addons `ConfigurationView` (the Settings
   window, opened by "Configure Plaister…") with a General page
   (`GeneralSettingsPage.qml`: path mode of added tracks, keeping the `.m3u`

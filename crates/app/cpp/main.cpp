@@ -32,6 +32,19 @@ int main(int argc, char *argv[])
     QApplication app(argc, argv);
     KirigamiAppDefaults::apply(&app);
 
+    // The AppImage chooses the portal platform theme for this process only
+    // (packaging/appimage/build-appimage.sh). Qt has read it by now, so give
+    // applications started from the row menu ("Open With") the old value.
+    if (qEnvironmentVariableIsSet("PLAISTER_HOST_PLATFORMTHEME")) {
+        const QByteArray theme = qgetenv("PLAISTER_HOST_PLATFORMTHEME");
+        if (theme.isEmpty()) {
+            qunsetenv("QT_QPA_PLATFORMTHEME");
+        } else {
+            qputenv("QT_QPA_PLATFORMTHEME", theme);
+        }
+        qunsetenv("PLAISTER_HOST_PLATFORMTHEME");
+    }
+
     // The UI is English only. Pin the language so KDE libraries do not fall
     // back to another language from $LANGUAGE (e.g. "en_US:nb"). Number and
     // date formats still follow the system locale.

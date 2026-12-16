@@ -23,10 +23,11 @@ include(KDECompilerSettings NO_POLICY_SCOPE)
 include(ECMFindQmlModule)
 include(FeatureSummary)
 
-find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Widgets)
+find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Core DBus Gui Qml Quick QuickControls2 Widgets)
 # Config: KirigamiAddonsStatefulApp links KF6::ConfigGui but its CMake
 # config does not find it itself.
-find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS Config CoreAddons I18n QQC2DesktopStyle)
+# KIO and Service: "Show in Folder" and "Open With" in the row menu.
+find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS Config CoreAddons I18n KIO QQC2DesktopStyle Service)
 find_package(KF6KirigamiAddons ${KIRIGAMI_ADDONS_MIN_VERSION} REQUIRED)
 
 # QML modules only needed at runtime: fail early with a clear message.
@@ -70,12 +71,15 @@ target_compile_definitions(oh-playlist-editor PRIVATE OHPE_VERSION="${PROJECT_VE
 target_link_libraries(oh-playlist-editor PRIVATE
     oh_playlist_editor_qml
     Qt::Widgets
+    Qt::DBus
     Qt::Quick
     Qt::Qml
     KF6::ConfigGui
     KF6::CoreAddons
     KF6::I18n
     KF6::I18nQml
+    KF6::KIOGui
+    KF6::Service
     KirigamiAddonsStatefulApp
     KirigamiApp
 )

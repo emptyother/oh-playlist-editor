@@ -38,7 +38,9 @@ gettext
 libkf6config-dev
 libkf6coreaddons-dev
 libkf6i18n-dev
+libkf6kio-dev
 libkf6qqc2desktopstyle-dev
+libkf6service-dev
 libkirigami-dev
 kirigami-addons-dev
 qml6-module-org-kde-config

@@ -53,7 +53,7 @@ for plugin in "$QT_PLUGINS"/wayland-graphics-integration-client/*.so; do # EGL/d
     copy_plugin "wayland-graphics-integration-client/$(basename "$plugin")"
 done
 # Native (KDE) file dialogs through the XDG desktop portal: the host's
-# Plasma platform theme can't be bundled without KIO and most of KDE.
+# Plasma platform theme can't be bundled without KIO's widgets and most of KDE.
 copy_plugin platformthemes/libqxdgdesktopportal.so
 mkdir -p "$APPDIR/apprun-hooks"
 cat >"$APPDIR/apprun-hooks/oh-playlist-editor-hook.sh" <<'HOOK'
@@ -63,6 +63,9 @@ cat >"$APPDIR/apprun-hooks/oh-playlist-editor-hook.sh" <<'HOOK'
 if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ]; then
     case "${QT_QPA_PLATFORMTHEME:-}" in
         "" | kde | KDE)
+            # main.cpp puts the old value back once Qt has read it, so
+            # applications started from Plaister ("Open With") get theirs.
+            export PLAISTER_HOST_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME:-}"
             export QT_QPA_PLATFORMTHEME=xdgdesktopportal
             ;;
     esac

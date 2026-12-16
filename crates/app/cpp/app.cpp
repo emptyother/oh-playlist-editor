@@ -4,9 +4,18 @@
 #include "app.h"
 
 #include <QAction>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
 #include <QIcon>
+#include <QMimeDatabase>
 
+#include <KApplicationTrader>
+#include <KIO/ApplicationLauncherJob>
+#include <KIO/OpenFileManagerWindowJob>
+#include <KIO/OpenUrlJob>
 #include <KLocalizedString>
+#include <KService>
 #include <KStandardActions>
 
 using namespace Qt::StringLiterals;
@@ -70,4 +79,72 @@ void App::setupActions()
 
     // Apply the user's configured shortcuts to everything set up above.
     readSettings();
+}
+
+void App::showInFileManager(const QUrl &url, bool select)
+{
+    // Both go through the file manager's D-Bus interface, so it starts with
+    // the session's environment rather than this process's (the AppImage's).
+    if (select) {
+        auto job = KIO::highlightInFileManager({url});
+        connect(job, &KJob::result, this, [this, job] {
+            if (job->error() != 0) {
+                Q_EMIT launchFailed(job->errorString());
+            }
+        });
+        return;
+    }
+    // KIO only offers ShowItems; ShowFolders opens the folder with nothing
+    // selected. Without a FileManager1 service, fall back to the folder's
+    // default application, as KIO does for ShowItems.
+    auto call = QDBusMessage::createMethodCall(u"org.freedesktop.FileManager1"_s,
+                                               u"/org/freedesktop/FileManager1"_s,
+                                               u"org.freedesktop.FileManager1"_s,
+                                               u"ShowFolders"_s);
+    call << QStringList{url.toString(QUrl::FullyEncoded)} << QString();
+    auto watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, url](QDBusPendingCallWatcher *watcher) {
+        watcher->deleteLater();
+        if (!watcher->isError()) {
+            return;
+        }
+        auto job = new KIO::OpenUrlJob(url, u"inode/directory"_s, this);
+        connect(job, &KJob::result, this, [this, job] {
+            if (job->error() != 0) {
+                Q_EMIT launchFailed(job->errorString());
+            }
+        });
+        job->start();
+    });
+}
+
+QVariantList App::applicationsFor(const QUrl &url) const
+{
+    // By name and content; the file is only read.
+    const QString mimeType = QMimeDatabase().mimeTypeForUrl(url).name();
+    QVariantList applications;
+    for (const KService::Ptr &service : KApplicationTrader::queryByMimeType(mimeType)) {
+        applications.append(QVariantMap{
+            {u"id"_s, service->storageId()},
+            {u"name"_s, service->name()},
+            {u"icon"_s, service->icon()},
+        });
+    }
+    return applications;
+}
+
+void App::openWith(const QString &id, const QUrl &url)
+{
+    const KService::Ptr service = KService::serviceByStorageId(id);
+    if (!service) {
+        return;
+    }
+    auto job = new KIO::ApplicationLauncherJob(service, this);
+    job->setUrls({url});
+    connect(job, &KJob::result, this, [this, job] {
+        if (job->error() != 0) {
+            Q_EMIT launchFailed(job->errorString());
+        }
+    });
+    job->start();
 }

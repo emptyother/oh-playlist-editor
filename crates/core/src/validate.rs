@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::model::{Entry, EntryId, Location, Playlist};
 
@@ -58,6 +58,53 @@ fn check_path(path: &Path) -> EntryStatus {
         Ok(_) => EntryStatus::NotAFile,
         Err(error) if error.kind() == ErrorKind::PermissionDenied => EntryStatus::Unreadable,
         Err(_) => EntryStatus::Missing,
+    }
+}
+
+/// What "Show in Folder" shows for an entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reveal {
+    /// Something exists at the path: show its folder with it selected.
+    Item(PathBuf),
+    /// Nothing exists at the path, but its folder does: show the folder
+    /// without selecting anything.
+    Folder(PathBuf),
+}
+
+/// What the row menu can do with an entry's file. Found with
+/// [`file_actions`], which looks at the file system when the menu opens, so
+/// it does not depend on a status that may be stale.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FileActions {
+    /// "Show in Folder"; `None` (disabled) if neither the path nor its
+    /// folder exists, or for URLs and foreign paths.
+    pub reveal: Option<Reveal>,
+    /// "Open With": the file, if it is a readable file.
+    pub open: Option<PathBuf>,
+}
+
+/// Finds what "Show in Folder" and "Open With" can do for `location`. Only
+/// looks at metadata and opens files read-only.
+pub fn file_actions(location: &Location) -> FileActions {
+    let Location::Local(path) = location else {
+        return FileActions::default();
+    };
+    match check_path(path) {
+        EntryStatus::Ok => FileActions {
+            reveal: Some(Reveal::Item(path.clone())),
+            open: Some(path.clone()),
+        },
+        EntryStatus::NotAFile | EntryStatus::Unreadable => FileActions {
+            reveal: Some(Reveal::Item(path.clone())),
+            open: None,
+        },
+        _ => FileActions {
+            reveal: path
+                .parent()
+                .filter(|folder| folder.is_dir())
+                .map(|folder| Reveal::Folder(folder.to_path_buf())),
+            open: None,
+        },
     }
 }
 
@@ -168,5 +215,48 @@ mod tests {
         cache.insert(entry.id(), entry.location.clone(), EntryStatus::Ok);
         cache.clear();
         assert_eq!(cache.get(&entry), None);
+    }
+
+    #[test]
+    fn file_actions_follow_what_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Sang æøå.mp3");
+        fs::write(&file, b"x").unwrap();
+
+        assert_eq!(
+            file_actions(&Location::Local(file.clone())),
+            FileActions {
+                reveal: Some(Reveal::Item(file)),
+                open: Some(dir.path().join("Sang æøå.mp3")),
+            }
+        );
+        // Missing file in a folder that exists: the folder, nothing to open.
+        assert_eq!(
+            file_actions(&Location::Local(dir.path().join("nope.mp3"))),
+            FileActions {
+                reveal: Some(Reveal::Folder(dir.path().to_path_buf())),
+                open: None,
+            }
+        );
+        // A folder where a file should be: shown selected, not opened.
+        assert_eq!(
+            file_actions(&Location::Local(dir.path().to_path_buf())),
+            FileActions {
+                reveal: Some(Reveal::Item(dir.path().to_path_buf())),
+                open: None,
+            }
+        );
+        // The folder is gone too.
+        let gone = dir.path().join("gone").join("a.mp3");
+        assert_eq!(file_actions(&Location::Local(gone)), FileActions::default());
+        // URLs and Windows paths: both disabled.
+        assert_eq!(
+            file_actions(&Location::Url("http://x/a.mp3".into())),
+            FileActions::default()
+        );
+        assert_eq!(
+            file_actions(&Location::Foreign(r"C:\Music\a.mp3".into())),
+            FileActions::default()
+        );
     }
 }

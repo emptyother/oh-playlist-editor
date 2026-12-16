@@ -740,7 +740,7 @@ StatefulApp.StatefulWindow {
                     settings.columnWidths = JSON.stringify(columnWidths);
                 }
                 onUrlsDropped: (urls, row) => root.addDroppedUrls(urls, row)
-                onContextMenuRequested: rowMenu.popup()
+                onContextMenuRequested: rowMenu.popupFor(table.currentRow)
                 onRowActivated: row => {
                     if (document.isMissing(row)) {
                         root.locate(row);
@@ -830,8 +830,32 @@ StatefulApp.StatefulWindow {
         }
     }
 
+    // Starting the file manager or an application failed (KIO's message).
+    Connections {
+        target: root.application
+        function onLaunchFailed(text: string) {
+            root.showMessage(Kirigami.MessageType.Error, text);
+        }
+    }
+
     QQC2.Menu {
         id: rowMenu
+
+        /// What "Show in Folder" and "Open With" act on, checked when the
+        /// menu opens (Document.revealUrl and friends). Empty: disabled.
+        property url revealUrl
+        property bool revealSelects: false
+        property url openUrl
+        /// Applications for `openUrl` (App.applicationsFor).
+        property var applications: []
+
+        function popupFor(row: int) {
+            revealUrl = document.revealUrl(row);
+            revealSelects = document.revealSelects(row);
+            openUrl = document.openWithUrl(row);
+            applications = openUrl.toString() === "" ? [] : root.application.applicationsFor(openUrl);
+            popup();
+        }
 
         QQC2.MenuItem {
             action: Kirigami.Action {
@@ -857,6 +881,33 @@ StatefulApp.StatefulWindow {
         QQC2.MenuItem {
             action: Kirigami.Action {
                 fromQAction: root.action("edit_refresh_metadata")
+            }
+        }
+        QQC2.MenuItem {
+            icon.name: "document-open-folder"
+            text: i18nc("@action:inmenu", "Show in Folder")
+            enabled: rowMenu.revealUrl.toString() !== ""
+            onTriggered: root.application.showInFileManager(rowMenu.revealUrl, rowMenu.revealSelects)
+        }
+        QQC2.Menu {
+            id: openWithMenu
+
+            title: i18nc("@title:menu", "Open With")
+            icon.name: "system-run"
+            enabled: rowMenu.applications.length > 0
+
+            Instantiator {
+                model: rowMenu.applications
+                delegate: QQC2.MenuItem {
+                    required property var modelData
+                    text: modelData.name
+                    // A desktop file's Icon= is an icon name or a file path.
+                    icon.name: modelData.icon.startsWith("/") ? "" : modelData.icon
+                    icon.source: modelData.icon.startsWith("/") ? "file://" + modelData.icon : ""
+                    onTriggered: root.application.openWith(modelData.id, rowMenu.openUrl)
+                }
+                onObjectAdded: (index, object) => openWithMenu.insertItem(index, object)
+                onObjectRemoved: (index, object) => openWithMenu.removeItem(object)
             }
         }
         QQC2.MenuSeparator {}
