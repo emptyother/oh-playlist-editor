@@ -8,7 +8,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use lofty::config::ParseOptions;
+use lofty::config::{ParseOptions, ParsingMode};
 use lofty::prelude::{Accessor, AudioFile, ItemKey, TaggedFileExt};
 use lofty::probe::Probe;
 
@@ -42,7 +42,14 @@ pub fn read_track_meta(path: &Path) -> Result<TrackMeta> {
     };
     let tagged_file = Probe::open(path)
         .map_err(|e| error(e.to_string()))?
-        .options(ParseOptions::new().read_cover_art(false))
+        // Relaxed: we only read, so a malformed item (such as an ID3v2.4
+        // date written as "18.06.2025") is skipped instead of failing the
+        // whole file.
+        .options(
+            ParseOptions::new()
+                .read_cover_art(false)
+                .parsing_mode(ParsingMode::Relaxed),
+        )
         .guess_file_type()
         .map_err(|e| error(e.to_string()))?
         .read()

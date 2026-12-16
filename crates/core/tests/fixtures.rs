@@ -192,6 +192,17 @@ fn tags_are_read_from_every_audio_format() {
             disc: None,
             year: None,
         },
+        // Invalid TDRC: the date is dropped, the other tags are kept.
+        ExpectedTags {
+            file: "Other Artist/Bad Date.mp3",
+            artist: "Other Artist",
+            title: "Bad Date",
+            album: Some("Broken Tags"),
+            album_artist: None,
+            track: None,
+            disc: None,
+            year: None,
+        },
         ExpectedTags {
             file: "Other Artist/Disc Two.m4a",
             artist: "Other Artist",

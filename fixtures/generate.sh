@@ -45,6 +45,12 @@ encode "$OTHER/Disc Two.m4a" -c:a aac -b:a 32k \
     -metadata artist="Other Artist" -metadata title="Disc Two" -metadata album="Double" \
     -metadata track=3 -metadata disc=2
 
+# An ID3v2.4 date in day.month.year order (TDRC=18.06.2025), as some
+# taggers write it. The rest of the tag must still be read.
+encode "$OTHER/Bad Date.mp3" -c:a libmp3lame -b:a 32k -id3v2_version 4 \
+    -metadata artist="Other Artist" -metadata title="Bad Date" -metadata album="Broken Tags" \
+    -metadata date=18.06.2025
+
 # A plain .m3u in Windows-1252 with CRLF line endings and backslashes, as
 # written by old Windows tools.
 printf '%s\r\n' \
