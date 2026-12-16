@@ -171,7 +171,7 @@ round trips.
 
 ## Decisions
 
-Made while refining `Prompt.md` (December 2026):
+Made while refining the original specification (December 2026):
 
 | Topic | Decision |
 |---|---|

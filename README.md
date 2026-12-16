@@ -12,6 +12,8 @@ edits the actual `.m3u`/`.m3u8` files (and opens PLS and XSPF too), so the
 playlists you keep next to your music stay the source of truth. This also
 holds for servers that read them from disk, such as Navidrome.
 
+![Plaister showing a playlist with one missing track](docs/images/main-window.png)
+
 Features:
 
 - Read and write M3U/M3U8 with relative or absolute paths, per entry. Paths

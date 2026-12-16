@@ -8,9 +8,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 Plaister (project name: oh-playlist-editor) is a KDE desktop app that edits
 music playlist files (M3U/M3U8, PLS, XSPF) in place. Rust + CXX-Qt + Kirigami.
 
-- Specification: `Prompt.md`. Design, decisions and milestones:
-  `docs/ARCHITECTURE.md`. Terms: `docs/GLOSSARY.md`. Build details:
-  `docs/BUILDING.md`.
+- Design, decisions and milestones: `docs/ARCHITECTURE.md`. Terms:
+  `docs/GLOSSARY.md`. Build details: `docs/BUILDING.md`.
 - Target platform: Kubuntu 26.04 only (Qt 6.10, KF6 6.24, Kirigami Addons 1.11).
 
 ## Commands
