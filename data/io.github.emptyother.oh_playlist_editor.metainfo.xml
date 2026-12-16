@@ -32,6 +32,15 @@ SPDX-License-Identifier: CC0-1.0
     <mediatype>application/xspf+xml</mediatype>
   </provides>
   <releases>
+    <release version="0.2.0" date="2026-12-16">
+      <description>
+        <ul>
+          <li>Show in Folder opens the track's folder in the file manager, with the file selected when it exists.</li>
+          <li>Open With lists the applications that can open the track.</li>
+          <li>Tags are still read when a file has a malformed tag item, such as a date in the wrong format.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-11">
       <description>
         <p>The first release.</p>

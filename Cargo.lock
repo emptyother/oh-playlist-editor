@@ -575,7 +575,7 @@ dependencies = [
 
 [[package]]
 name = "oh_playlist_editor_app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cxx",
  "cxx-qt",
@@ -587,7 +587,7 @@ dependencies = [
 
 [[package]]
 name = "oh_playlist_editor_core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "encoding_rs",
  "lofty",

@@ -25,7 +25,7 @@ Features:
 - Reads tags (artist, title, album, track, duration) but never modifies your
   audio files.
 
-**Status:** version 0.1.0. Opening, editing (add by drag and drop, remove,
+**Status:** version 0.2.0. Opening, editing (add by drag and drop, remove,
 move, sort, filter, undo/redo), saving, finding and relinking missing files
 and the preferences work. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

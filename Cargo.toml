@@ -8,7 +8,7 @@ members = ["crates/core", "crates/app"]
 # The first `version` line in this file is the single source of truth for the
 # application version: CMakeLists.txt reads it from here.
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 # Lowest Rust we support: the rustc packaged in Ubuntu 26.04 (apt `cargo`).
 rust-version = "1.93"
